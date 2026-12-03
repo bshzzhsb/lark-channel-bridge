@@ -1,6 +1,7 @@
 import { createInterface } from 'node:readline';
 
 import { preFlightChecks } from '@/cli/preflight';
+import { localAgents } from '@/config/agent-kinds';
 import { paths } from '@/config/paths';
 import { loadRootConfig, readActiveProfile } from '@/config/profile-store';
 import { isComplete } from '@/config/schema';
@@ -526,6 +527,7 @@ export async function runServiceStatus(opts: ServiceProfileOptions = {}): Promis
     }
   } else if (entry) {
     console.log(`✓ bot ${entry.botName} (${entry.appId}) 正在后台运行`);
+    if (entry.agentKind) console.log(`  Agent: ${localAgents[entry.agentKind].displayName} (${entry.agentKind})`);
   } else {
     console.log('✓ bot 正在后台运行');
   }
@@ -591,11 +593,6 @@ async function maybeResolveProfileRuntime(
 }
 
 function agentDisplay(agentKind: ProcessEntry['agentKind']): { id: string; displayName: string } {
-  if (agentKind === 'trae') {
-    return { id: 'trae', displayName: 'TRAE CLI' };
-  } else if (agentKind === 'codex') {
-    return { id: 'codex', displayName: 'Codex CLI' };
-  } else {
-    return { id: 'claude', displayName: 'Claude Code' };
-  }
+  const id = agentKind ?? 'claude';
+  return { id, displayName: localAgents[id].displayName };
 }

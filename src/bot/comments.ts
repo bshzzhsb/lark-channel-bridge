@@ -221,6 +221,11 @@ export async function handleCommentMention(deps: CommentDeps): Promise<void> {
         source: 'comment',
         code: policy.rejectReason.code,
       });
+      if (policy.rejectReason.code === 'agent-access-unsupported') {
+        await postCommentReply(channel, target, evt, policy.rejectReason.userVisible, { isWhole: ctx.isWhole }).catch((err) => {
+          log.fail('comment', err, { step: 'postRunRejectedReply' });
+        });
+      }
       return;
     }
     const commentExpiresAt = typeof commentTimeoutMs === 'number' ? policy.expiresAt : undefined;
@@ -385,7 +390,7 @@ export async function handleCommentMention(deps: CommentDeps): Promise<void> {
       }
 
       let reply = stripMarkdown(answer.trim());
-      if (errorMsg) reply = `⚠️ Claude 报错：${errorMsg}`;
+      if (errorMsg) reply = `⚠️ ${deps.agent.displayName} 报错：${errorMsg}`;
       if (!reply) reply = '（无回复内容）';
       if (reply.length > REPLY_MAX_CHARS) reply = `${reply.slice(0, REPLY_MAX_CHARS - 1)}…`;
 

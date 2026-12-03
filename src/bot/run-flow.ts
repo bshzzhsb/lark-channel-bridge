@@ -1,6 +1,7 @@
 import { type AgentCapability, usesThreadSessions } from '@/agent/capability';
 import { resolveModelArg } from '@/agent/models';
 import type { AgentEvent } from '@/agent/types';
+import { isHeadlessAgentKind } from '@/config/agent-kinds';
 import type { ProfileConfig } from '@/config/profile-schema';
 import type { AccessDecision } from '@/policy/access';
 import {
@@ -148,7 +149,7 @@ export async function startRunFlow(input: StartRunFlowInput): Promise<StartRunFl
         input.profileConfig.preferences.model,
       ),
       images:
-        usesThreadSessions(input.capability.agentId)
+        usesThreadSessions(input.capability.agentId) && !isHeadlessAgentKind(input.capability.agentId)
           ? policy.attachments
               .filter((attachment) => attachment.kind === 'image' && attachment.decision === 'accepted')
               .map((attachment) => attachment.path)

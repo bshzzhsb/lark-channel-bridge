@@ -1,10 +1,11 @@
+import type { AgentKind } from '@/config/agent-kinds';
 import type { AccessMode } from '@/config/permissions';
 import type { ProfileConfig } from '@/config/profile-schema';
 
 import { BRIDGE_SYSTEM_PROMPT } from './bridge-system-prompt';
 
-export type AgentCapabilityId = 'claude' | 'codex' | 'trae';
-export type AgentSessionKind = 'claude-session' | 'codex-thread' | 'trae-thread';
+export type AgentCapabilityId = AgentKind;
+export type AgentSessionKind = 'claude-session' | `${Exclude<AgentKind, 'claude'>}-thread`;
 export type PromptInjectionMode = 'append-system-prompt' | 'stdin-prefix';
 
 export interface AgentCapability {
@@ -67,9 +68,11 @@ export function capabilityForProfile(profile: ProfileConfig): AgentCapability {
     case 'claude': return claudeCapability(profile);
     case 'codex': return codexCapability(profile);
     case 'trae': return traeCapability(profile);
+    case 'doubao':
+    case 'agy': return { ...codexCapability(profile), agentId: profile.agentKind, sessionKind: `${profile.agentKind}-thread` };
   }
 }
 
 export function usesThreadSessions(agentId: AgentCapabilityId): boolean {
-  return agentId === 'codex' || agentId === 'trae';
+  return agentId !== 'claude';
 }

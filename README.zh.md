@@ -1,6 +1,6 @@
 # lark-channel-bridge
 
-把飞书 / Lark 消息和本地 Claude Code、Codex CLI 或 TRAE CLI 打通的轻量 bot。用一条命令启动，扫码绑定 PersonalAgent 应用，然后在飞书里和本机编程助手对话，让它读图、处理文件、改代码。
+把飞书 / Lark 消息和本地 Claude Code、Codex CLI、TRAE CLI、Doubao CLI 和 Antigravity CLI 打通的轻量 bot。用一条命令启动，扫码绑定 PersonalAgent 应用，然后在飞书里和本机助手对话。
 
 [English README](./README.md)
 
@@ -8,7 +8,7 @@
 
 ## 主要功能
 
-- 在飞书私聊直接发消息，或在群里 `@bot`，把任务转给本机 Claude Code / Codex CLI / TRAE CLI。
+- 在飞书私聊直接发消息，或在群里 `@bot`，把任务转给本机 agent。
 - **流式卡片**：文本回复和工具调用实时更新在同一张卡片上。
 - **COT 过程消息**：可选先发一条过程消息展示 agent 的阶段性文本和工具调用，再单独发送最终答案。
 - **会话延续**：每个聊天、话题或文档评论有自己的会话，不会互相串。
@@ -24,6 +24,8 @@
   - Claude Code：`claude`，安装说明：https://docs.anthropic.com/en/docs/claude-code/quickstart
   - Codex CLI：`codex`，安装说明：https://developers.openai.com/codex/cli
   - TRAE CLI：`traecli`，命令说明：https://docs.trae.cn/cli_command-line-parameters
+  - Doubao CLI：[安装 `@bytedance/doubao-cli`](https://www.npmjs.com/package/%40bytedance/doubao-cli) 后运行 `doubao login` 登录。
+  - Antigravity CLI：[安装 Antigravity CLI](https://antigravity.google/docs/cli/headless/) 后运行 `agy` 登录。
 - 一个飞书 / Lark PersonalAgent 应用。首次启动的扫码向导可以帮你创建并绑定。
 
 ## 安装
@@ -89,14 +91,16 @@ lark-channel-bridge unregister [--profile <name>]
 
 daemon 日志在 `~/.lark-channel/profiles/<profile>/logs/daemon/`。
 
-### 多 profile：分别运行 Claude、Codex 和 TRAE
+### 多 profile
 
-默认情况下，bridge 使用当前激活的 profile；可以通过 `profile use <name>` 切换。每个 profile 会维护独立的应用凭据、会话、工作目录和日志。只有在需要同时连接多个 PersonalAgent 应用，或分别运行 Claude、Codex 和 TRAE 时，才需要创建多个 profile：
+bridge 默认使用当前激活的 profile，可以通过 `profile use <name>` 切换。每个 profile 维护独立的应用凭据、会话、工作目录和日志。连接多个 PersonalAgent 应用或分别运行不同 agent 时，可创建多个 profile。
 
 ```bash
 lark-channel-bridge start --profile claude --agent claude
 lark-channel-bridge start --profile codex --agent codex
 lark-channel-bridge start --profile trae --agent trae
+lark-channel-bridge start --profile doubao --agent doubao
+lark-channel-bridge start --profile agy --agent agy
 ```
 
 例如只重启 Codex bot：
@@ -111,7 +115,7 @@ lark-channel-bridge status --profile codex
 ### 宿主 CLI
 
 ```text
-lark-channel-bridge run [--profile <name>] [--agent claude|codex|trae] [--workspace <path>] [-c <config>]
+lark-channel-bridge run [--profile <name>] [--agent claude|codex|trae|doubao|agy] [--workspace <path>] [-c <config>]
 lark-channel-bridge migrate [--profile <name>] [--agent claude|codex|trae]
 lark-channel-bridge ps
 lark-channel-bridge kill <id|#>
@@ -229,6 +233,8 @@ bridge 会检查所选目录存在、是目录，并且不是 `/`、Home 根、�
 | `workspace` | `acceptEdits` | `workspace-write` |
 | `read-only` | `plan` | `read-only` |
 
+Doubao 和 Antigravity 要求 bridge 的有效访问权限为 `full`，并沿用 CLI 本机的工具审批规则。工具需要交互审批时，可在终端查看 CLI 设置。`workspace` 和 `read-only` 请求会在 CLI 启动前被拒绝。
+
 旧版 `sandbox` 字段仍可读取。bridge 保存 profile 后，会把该设置迁移为 canonical `permissions`。
 
 ## 数据目录
@@ -318,7 +324,7 @@ grep '"event":"enter"' ~/.lark-channel/profiles/<profile>/logs/bridge-$(date +%Y
 
 ## 常见问题
 
-**bot 没反应 / agent 不回复**：通常是本机 `claude`、`codex` 或 `traecli` CLI 没登录，或者当前会话指向了不存在的工作目录。发 `/status` 看当前状态；`/new` 重开会话往往就好。
+**bot 没反应 / agent 不回复**。先确认本机 CLI 已登录且工作目录仍然存在。发 `/status` 看当前配置，或用 `/doctor` 诊断 agent。用 `/new` 可以开启新会话。
 
 **agent 子进程假死（卡片停在最后一帧不动）**：支持 idle 探活。agent 一段时间没输出就会被 SIGTERM kill，卡片末尾会标出自动终止原因。默认关闭。开启方式：`/config` 设全局值（分钟），或 `/timeout 10` 只对当前会话生效；`/timeout off` 关掉当前会话的探活；`/timeout default` 清掉会话覆盖，回退到全局设置。
 

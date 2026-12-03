@@ -2,6 +2,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import type { AgentCapability } from '@/agent/capability';
+import { isHeadlessAgentKind, localAgents } from '@/config/agent-kinds';
 import {
   type AccessMode,
   accessToClaudePermissionMode,
@@ -80,6 +81,7 @@ export interface RunPolicyReject {
   rejectReason: {
     code:
       | 'access-denied'
+      | 'agent-access-unsupported'
       | 'folder-allowlist-unverified'
       | 'required-attachment-rejected';
     userVisible: string;
@@ -113,6 +115,12 @@ export function evaluateRunPolicy(input: RunPolicyInput): RunPolicyResult {
     input.profileConfig.permissions.maxAccess,
     input.capability.permissions.maxAccess,
   );
+  if (isHeadlessAgentKind(input.capability.agentId) && accessMode !== 'full') {
+    return reject(
+      'agent-access-unsupported',
+      `${localAgents[input.capability.agentId].displayName} 需要完整访问权限才能通过 bridge 运行，当前权限为 ${accessMode}。`,
+    );
+  }
   const sandbox = accessToCodexSandbox(accessMode);
   const permissionMode = accessToClaudePermissionMode(
     accessMode,

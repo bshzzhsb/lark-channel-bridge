@@ -42,6 +42,7 @@ import {
   type RunState,
 } from '@/card/run-state';
 import { helpCard, resumeCard, statusCard, workspacesCard } from '@/card/templates';
+import { isHeadlessAgentKind, localAgents } from '@/config/agent-kinds';
 import { resolveAppPaths } from '@/config/app-paths';
 import * as configOps from '@/config/config-ops';
 import { accessToClaudePermissionMode } from '@/config/permissions';
@@ -237,7 +238,7 @@ interface CommandOptions {
 
 interface ResumeCandidate {
   scopeId: string;
-  agentId: 'claude' | 'codex' | 'trae';
+  agentId: SessionCatalogIdentity['agentId'];
   cwdRealpath: string;
   policyFingerprint: string;
   sessionId?: string;
@@ -681,7 +682,7 @@ async function handleResume(args: string, ctx: CommandContext): Promise<void> {
       const nonce = issueResumeCandidate(identity, { threadId: entry.threadId });
       await reply(
         ctx,
-        `当前 ${ctx.controls.profileConfig.agentKind === 'trae' ? 'TRAE CLI' : 'Codex'} thread 可恢复。\n使用 \`/resume use ${nonce}\` 恢复（10 分钟内有效）。`,
+        `当前 ${threadSessionLabel(ctx.controls.profileConfig)} 可恢复。\n使用 \`/resume use ${nonce}\` 恢复（10 分钟内有效）。`,
       );
       return;
     }
@@ -752,7 +753,7 @@ async function applyResume(sessionId: string, ctx: CommandContext): Promise<void
   }
 
   if (usesThreadSessions(ctx.controls.profileConfig.agentKind)) {
-    await reply(ctx, `当前上下文没有可恢复的 ${ctx.controls.profileConfig.agentKind === 'trae' ? 'TRAE CLI' : 'Codex'} thread，请先在当前工作区完成一次运行。`);
+    await reply(ctx, `当前上下文没有可恢复的 ${threadSessionLabel(ctx.controls.profileConfig)}，请先在当前工作区完成一次运行。`);
     return;
   }
 
@@ -826,6 +827,7 @@ async function listThreadResumeHistory(
   limit: number,
 ): Promise<CodexThreadHistoryEntry[]> {
   const profile = ctx.controls.profileConfig;
+  if (isHeadlessAgentKind(profile.agentKind)) return [];
   if (profile.agentKind === 'trae') {
     if (!profile.trae?.binaryPath) return [];
     try {
@@ -861,6 +863,12 @@ async function listThreadResumeHistory(
   }
 }
 
+function threadSessionLabel(profile: ProfileConfig): string {
+  const kind = profile.agentKind;
+  if (isHeadlessAgentKind(kind)) return `${localAgents[kind].displayName} 会话`;
+  return kind === 'trae' ? 'TRAE CLI thread' : 'Codex thread';
+}
+
 function effectiveWorkspaceCwd(ctx: CommandContext): string | undefined {
   return ctx.workspaces.cwdFor(ctx.scope) ?? ctx.controls.profileConfig.workspaces.default;
 }
@@ -872,6 +880,10 @@ function selectedResumeCwd(ctx: CommandContext): string | undefined {
 function runtimeAccessStatus(
   profileConfig: ProfileConfig,
 ): { label: string; value: string } {
+  if (isHeadlessAgentKind(profileConfig.agentKind)) {
+    const access = profileConfig.permissions.defaultAccess;
+    return { label: 'access', value: access === 'full' ? 'full（CLI 本机审批）' : `${access}（需要 full）` };
+  }
   if (profileConfig.agentKind === 'claude') {
     return {
       label: 'permission',
@@ -1274,7 +1286,7 @@ async function handleDoctor(args: string, ctx: CommandContext): Promise<void> {
       policyCheck:
         runtimeAccess.label === 'sandbox'
           ? `ok sandbox=${policy.sandbox}`
-          : `ok ${runtimeAccess.label}=${policy.permissionMode}`,
+          : `ok ${runtimeAccess.label}=${runtimeAccess.label === 'permission' ? policy.permissionMode : runtimeAccess.value}`,
       echoCheck,
     });
 

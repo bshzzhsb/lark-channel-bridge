@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { realpath } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { claudeCapability, codexCapability } from '@/agent/capability.js';
+import { capabilityForProfile, claudeCapability, codexCapability } from '@/agent/capability.js';
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { ProcessPool } from '@/bot/process-pool.js';
 import {
@@ -11,7 +11,8 @@ import {
   startRunFlow,
   type StartRunFlowInput,
 } from '@/bot/run-flow.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { isHeadlessAgentKind } from '@/config/agent-kinds.js';
+import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionCatalog } from '@/session/catalog.js';
 import { SessionStore } from '@/session/store.js';
@@ -175,9 +176,53 @@ describe('agent-aware run-flow resume', () => {
     ).toMatchObject({ threadId: 'thread-recorded' });
     expect(codex.sessions.getRaw('chat-1')).toBeUndefined();
   });
+
+  it.each(['doubao', 'agy'] as const)('resumes %s across reloads only for its active workspace', async (agentKind) => {
+    const h = await createHarness(agentKind);
+    const first = await start(h);
+    if (!first.ok) throw new Error('expected fresh run');
+    expect(h.agent.runOptions[0]?.threadId).toBeUndefined();
+    await collect(first.execution.subscribe());
+    recordRunSessionEvent({
+      scopeId: 'chat-1', sessions: h.sessions, sessionCatalog: h.catalog, capability: capabilityForProfile(h.profileConfig),
+      policy: first.policy, event: { type: 'system', threadId: 'native-id' },
+    });
+
+    await h.catalog.flush();
+    await h.catalog.load();
+    const resumed = await start(h);
+    if (!resumed.ok) throw new Error('expected resumed run');
+    expect(resumed.resumeFrom).toBe('native-id');
+    expect(h.agent.runOptions[1]?.threadId).toBe('native-id');
+    await collect(resumed.execution.subscribe());
+
+    const nextWorkspace = join(h.tmp.workspace, 'another');
+    await mkdir(nextWorkspace);
+    h.workspaces.setCwd('chat-1', nextWorkspace);
+    const other = await start(h);
+    if (!other.ok) throw new Error('expected fresh run in a different workspace');
+    expect(other.resumeFrom).toBeUndefined();
+    await collect(other.execution.subscribe());
+
+    expect(h.catalog.archiveActive({
+      scopeId: 'chat-1', agentId: agentKind, cwdRealpath: first.cwdRealpath, policyFingerprint: first.policy.policyFingerprint,
+    })).toBe(true);
+    h.workspaces.setCwd('chat-1', h.tmp.workspace);
+    const restarted = await start(h);
+    if (!restarted.ok) throw new Error('expected fresh run after reset');
+    expect(restarted.resumeFrom).toBeUndefined();
+    await collect(restarted.execution.subscribe());
+  });
+
+  it.each(['doubao', 'agy'] as const)('rejects restricted %s runs through shared policy before the adapter', async (agentKind) => {
+    const h = await createHarness(agentKind);
+    h.profileConfig.permissions.defaultAccess = 'workspace';
+    expect(await start(h)).toMatchObject({ ok: false, rejectReason: { code: 'agent-access-unsupported' } });
+    expect(h.agent.runOptions).toEqual([]);
+  });
 });
 
-async function createHarness(agentKind: 'claude' | 'codex'): Promise<{
+async function createHarness(agentKind: AgentKind): Promise<{
   tmp: TmpProfile;
   agent: FakeAgentAdapter;
   executor: RunExecutor;
@@ -202,6 +247,7 @@ async function createHarness(agentKind: 'claude' | 'codex'): Promise<{
       },
     },
     ...(agentKind === 'codex' ? { codex: { binaryPath: '/usr/local/bin/codex' } } : {}),
+    ...(isHeadlessAgentKind(agentKind) ? { [agentKind]: { binaryPath: `/usr/local/bin/${agentKind}` } } : {}),
   });
   const workspaces = new WorkspaceStore(join(tmp.profile, 'workspaces.json'));
   workspaces.setCwd('chat-1', tmp.workspace);
@@ -247,10 +293,7 @@ async function start(h: Awaited<ReturnType<typeof createHarness>>) {
     prompt: 'hello',
     attachments: [],
     access: { ok: true, reason: 'allowed-user' },
-    capability:
-      h.profileConfig.agentKind === 'codex'
-        ? codexCapability(h.profileConfig)
-        : claudeCapability(h.profileConfig),
+    capability: capabilityForProfile(h.profileConfig),
     profileConfig: h.profileConfig,
     sessions: h.sessions,
     sessionCatalog: h.catalog,

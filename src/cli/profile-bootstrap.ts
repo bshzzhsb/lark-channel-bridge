@@ -1,9 +1,11 @@
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
+import { checkHeadlessAvailability } from '@/agent/headless/preflight';
 import { AgentPreflightError } from '@/agent/preflight';
 import { checkTraeAvailability } from '@/agent/trae/preflight';
-import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema';
+import { type HeadlessAgentKind, isHeadlessAgentKind, localAgentCommand, localAgents } from '@/config/agent-kinds';
+import { type AgentKind, createDefaultProfileConfig, type HeadlessAgentConfig, type ProfileConfig } from '@/config/profile-schema';
 import type { AppConfig } from '@/config/schema';
 import { resolveWorkingDirectory } from '@/policy/workspace';
 
@@ -24,24 +26,28 @@ export interface BootstrapProfileInput {
 export async function createBootstrapProfileConfig(
   input: BootstrapProfileInput,
 ): Promise<ProfileConfig> {
+  const { agentKind } = input;
   const workspace = input.workspace
     ? await resolveBootstrapWorkspace(input.workspace)
     : input.defaultWorkspace
       ? await ensureManagedDefaultWorkspace(input.defaultWorkspace)
       : undefined;
   const codex =
-    input.agentKind === 'codex'
+    agentKind === 'codex'
       ? await createBootstrapCodexConfig(input.codexBinaryPath)
       : undefined;
-  const trae = input.agentKind === 'trae'
+  const trae = agentKind === 'trae'
     ? await createBootstrapTraeConfig(input.traeBinaryPath) : undefined;
   const profile = createDefaultProfileConfig({
-    agentKind: input.agentKind,
+    agentKind,
     accounts: input.accounts,
     preferences: input.preferences,
     secrets: input.secrets,
     ...(codex ? { codex } : {}),
     ...(trae ? { trae } : {}),
+    ...(isHeadlessAgentKind(agentKind)
+      ? { [agentKind]: await createBootstrapHeadlessConfig(agentKind) }
+      : {}),
   });
   if (workspace) {
     profile.workspaces = {
@@ -74,7 +80,7 @@ export async function createBootstrapCodexConfig(binaryPath: string | undefined)
   } catch (err) {
     const errno = (err as NodeJS.ErrnoException).code;
     throw new AgentPreflightError({
-      code: codexBootstrapBinaryErrorCode(errno),
+      code: bootstrapBinaryErrorCode(errno),
       agentId: 'codex',
       agentName: 'Codex CLI',
       command,
@@ -85,7 +91,7 @@ export async function createBootstrapCodexConfig(binaryPath: string | undefined)
   return { binaryPath: resolvedBinary };
 }
 
-function codexBootstrapBinaryErrorCode(errno: string | undefined) {
+function bootstrapBinaryErrorCode(errno: string | undefined) {
   if (errno === 'EACCES' || errno === 'EPERM') return 'agent-binary-not-executable';
   if (errno === 'ELOOP' || errno === 'ENOTDIR' || errno === 'EINVAL') {
     return 'agent-binary-resolve-failed';
@@ -101,11 +107,28 @@ export async function createBootstrapTraeConfig(binaryPath: string | undefined) 
   } catch (err) {
     const errno = (err as NodeJS.ErrnoException).code;
     throw new AgentPreflightError({
-      code: codexBootstrapBinaryErrorCode(errno),
+      code: bootstrapBinaryErrorCode(errno),
       agentId: 'trae', agentName: 'TRAE CLI', command, binaryPath: command, errno,
     });
   }
   const availability = await checkTraeAvailability(resolvedBinary);
   if (!availability.ok) throw availability.error;
   return { binaryPath: resolvedBinary };
+}
+
+async function createBootstrapHeadlessConfig(kind: HeadlessAgentKind): Promise<HeadlessAgentConfig> {
+  const command = localAgentCommand(kind);
+  let binaryPath: string;
+  try {
+    binaryPath = await resolveExecutablePath(command);
+  } catch (err) {
+    const errno = (err as NodeJS.ErrnoException).code;
+    throw new AgentPreflightError({
+      code: bootstrapBinaryErrorCode(errno), agentId: kind, agentName: localAgents[kind].displayName,
+      command, binaryPath: command, errno,
+    });
+  }
+  const availability = await checkHeadlessAvailability(kind, binaryPath);
+  if (!availability.ok) throw availability.error;
+  return { binaryPath };
 }

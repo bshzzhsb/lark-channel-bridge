@@ -9,6 +9,7 @@ import type { ChatModeCache } from '@/bot/chat-mode-cache.js';
 import { PendingQueue } from '@/bot/pending-queue.js';
 import { handleCardAction } from '@/card/dispatcher.js';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index.js';
+import { isHeadlessAgentKind, localAgents } from '@/config/agent-kinds.js';
 import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
 import { canUseDm } from '@/policy/access.js';
 import { evaluateRunPolicy } from '@/policy/run-policy.js';
@@ -123,6 +124,22 @@ describe('agent-aware resume commands', () => {
 
     expect(h.sessions.getRaw('chat-1')).toBeUndefined();
     expect(lastMarkdown(h.channel)).toContain('已完成');
+  });
+
+  it.each(['doubao', 'agy'] as const)('resumes the current %s conversation and clears it with /new', async (kind) => {
+    const h = await createHarness(kind);
+    h.catalog.upsertActive({ ...h.identity, threadId: 'native-id' });
+    await expect(h.run('/resume')).resolves.toBe(true);
+    const prompt = lastMarkdown(h.channel);
+    expect(prompt).toContain(localAgents[kind].displayName);
+    expect(prompt).not.toContain('native-id');
+    await expect(h.run(`/resume use ${resumeNonce(prompt)}`)).resolves.toBe(true);
+    expect(lastMarkdown(h.channel)).toContain('已完成');
+    expect(h.catalog.activeFor(h.identity)?.threadId).toBe('native-id');
+
+    await expect(h.run('/new')).resolves.toBe(true);
+    expect(h.catalog.activeFor(h.identity)).toBeUndefined();
+    expect(h.sessions.getRaw('chat-1')).toBeUndefined();
   });
 
   it('falls back to an audit-safe reply when resume confirmation is rejected', async () => {
@@ -438,6 +455,7 @@ function appConfig(agentKind: AgentKind): ProfileConfig {
     access: { admins: ['ou-user'] },
     ...(agentKind === 'codex' ? { codex: { binaryPath: '/usr/local/bin/codex' } } : {}),
     ...(agentKind === 'trae' ? { trae: { binaryPath: '/usr/local/bin/traecli' } } : {}),
+    ...(isHeadlessAgentKind(agentKind) ? { [agentKind]: { binaryPath: `/usr/local/bin/${agentKind}` } } : {}),
   });
 }
 

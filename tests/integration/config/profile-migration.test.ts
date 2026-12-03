@@ -32,6 +32,19 @@ afterEach(async () => {
 });
 
 describe('profile v2 migration', () => {
+  it.each(['doubao', 'agy'])('leaves legacy state intact when %s is requested as a migration target', async (agent) => {
+    const root = await makeRoot();
+    const config = join(root, 'config.json');
+    const legacy = { accounts: { app: { id: 'cli_test', secret: '${APP_SECRET}', tenant: 'feishu' } } };
+    await writeJson(config, legacy);
+
+    await expect(runMigrate({ config, agent: `${agent}-cli` })).rejects.toThrow(/creating a new profile/);
+    await expect(resolveProfileRuntime({ config, agent, allowBootstrap: true })).rejects.toThrow(/migrate the legacy config/);
+
+    expect(await readJson(config)).toEqual(legacy);
+    await expect(stat(join(root, 'profiles'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('backs up root config, migrates access, and moves runtime state into the claude profile', async () => {
     const root = await makeRoot();
     const legacyConfig = {

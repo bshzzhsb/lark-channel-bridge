@@ -12,6 +12,7 @@ import {
   resolveBootstrapWorkspace,
 } from '@/cli/profile-bootstrap';
 import { promptPassword } from '@/cli/prompt';
+import { agentKinds, isAgentKind, isHeadlessAgentKind, localAgents } from '@/config/agent-kinds';
 import { type AppPaths,resolveAppPaths } from '@/config/app-paths';
 import { setSecret } from '@/config/keystore';
 import {
@@ -114,7 +115,7 @@ export async function resolveProfileRuntime(
   if (!profile && opts.allowBootstrap) {
     const detected = await detectInstalledAgents();
     if (detected.length === 0) {
-      throw new Error('no supported local agent found; install claude, codex or traecli first');
+      throw new Error('no supported local agent found; install claude, codex, traecli, doubao or agy first');
     }
     if (detected.length > 1) {
       const selected = await selectDetectedAgent(detected, opts.selectAgent);
@@ -133,8 +134,14 @@ export async function resolveProfileRuntime(
   let appPaths = resolveAppPaths({ rootDir, profile });
   const configPath = opts.config ?? appPaths.configFile;
 
-  const migrationAgent = resolveBootstrapAgent(requestedAgent, profile);
+  const migrationError = requestedAgent && isHeadlessAgentKind(requestedAgent)
+    ? `migrate the legacy config before creating a new ${requestedAgent} profile`
+    : undefined;
   const needsMigration = await hasLegacyConfig(configPath);
+  if (needsMigration && migrationError) throw new Error(migrationError);
+  const migrationAgent = requestedAgent && !isHeadlessAgentKind(requestedAgent)
+    ? requestedAgent
+    : profile === 'codex' || profile === 'trae' ? profile : undefined;
   await migrateV1ToV2WithActiveBridgeHandling({
     rootDir: appPaths.rootDir,
     profile: appPaths.profile,
@@ -194,6 +201,7 @@ export async function resolveProfileRuntime(
 
   const existing = await loadConfig(configPath);
   if (isComplete(existing)) {
+    if (migrationError) throw new Error(migrationError);
     assertBootstrapAppMatchesExistingConfig(opts, profile, existing);
     const cfg = await maybeMigratePlaintextSecret(existing, configPath, appPaths);
     const profileConfig = createRuntimeProfileConfig({
@@ -403,7 +411,7 @@ function resolveBootstrapAgent(
   requestedAgent: AgentKind | undefined,
   profile: string | undefined,
 ): AgentKind | undefined {
-  return requestedAgent ?? (profile === 'trae' ? 'trae' : profile === 'codex' ? 'codex' : undefined);
+  return requestedAgent ?? (isAgentKind(profile) && profile !== 'claude' ? profile : undefined);
 }
 
 async function hasLegacyConfig(configPath: string): Promise<boolean> {
@@ -576,7 +584,7 @@ function formatAmbiguousAgentSelectionError(
 ): string {
   const lines = detected.map((agent) => `  - ${agent.kind}: ${agent.binaryPath}`);
   return [
-    '检测到多个本地 agent，请使用 --agent <claude|codex|trae> 指定要初始化哪一个。',
+    `检测到多个本地 agent，请使用 --agent <${agentKinds.join('|')}> 指定要初始化哪一个。`,
     '已检测到：',
     ...lines,
   ].join('\n');
@@ -621,7 +629,7 @@ class UserCancelledError extends Error {
 }
 
 function displayAgentKind(kind: AgentKind): string {
-  return kind === 'trae' ? 'TRAE CLI' : kind === 'claude' ? 'Claude Code' : 'Codex CLI';
+  return localAgents[kind].displayName;
 }
 
 async function maybeMigrateRootPlaintextSecret(
