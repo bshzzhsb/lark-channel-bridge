@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 
 import { createBootstrapCodexConfig, createBootstrapTraeConfig } from '@/cli/profile-bootstrap';
 import { promptLine } from '@/cli/prompt';
+import { isHeadlessAgentKind } from '@/config/agent-kinds';
 import {
   ActiveBridgeMigrationConflictError,
   type ActiveBridgeMigrationProcess,
@@ -42,10 +43,14 @@ interface LegacyShape {
  * Idempotent — running on an already-migrated setup is a no-op.
  */
 export async function runMigrate(opts: MigrateOptions): Promise<void> {
+  const requestedAgent = agentKindFromString(opts.agent);
+  if (requestedAgent && isHeadlessAgentKind(requestedAgent)) {
+    throw new Error(`--agent ${requestedAgent} is only supported when creating a new profile`);
+  }
   const configPath = opts.config ?? paths.configFile;
   await migrateLegacyPaths();
   await migrateConfigShape(configPath);
-  const agentKind = agentKindFromString(opts.agent) ?? (opts.profile === 'trae' ? 'trae' : opts.profile === 'codex' ? 'codex' : undefined);
+  const agentKind = requestedAgent ?? (opts.profile === 'codex' || opts.profile === 'trae' ? opts.profile : undefined);
   const needsV2Migration = await hasLegacyProfileConfig(configPath);
   const result = await migrateProfileV2WithActiveBridgePrompt({
     rootDir: dirname(configPath),

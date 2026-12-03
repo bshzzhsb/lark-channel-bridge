@@ -1,5 +1,6 @@
 import { detectInstalledAgents } from '@/cli/agent-detection';
 import { createBootstrapProfileConfig } from '@/cli/profile-bootstrap';
+import { agentKinds, isAgentKind } from '@/config/agent-kinds';
 import { resolveAppPaths } from '@/config/app-paths';
 import { setSecret } from '@/config/keystore';
 import type { AgentKind } from '@/config/profile-schema';
@@ -48,6 +49,13 @@ function readTenant(v: unknown): TenantBrand {
   return v === 'lark' ? 'lark' : 'feishu';
 }
 
+export function requireProfileAgentKind(value: unknown): AgentKind {
+  if (!isAgentKind(value)) {
+    throw new HttpError(400, `agentKind 必须是 ${agentKinds.join('、')} 之一`);
+  }
+  return value;
+}
+
 /** Validate app credentials (POST body: {appId, appSecret, tenant}). */
 export async function onboardValidate(body: unknown) {
   const fv = asRecord(body);
@@ -78,7 +86,7 @@ export interface CreateProfileInput {
  */
 export async function onboardCreate(body: unknown, rootDir?: string) {
   const fv = asRecord(body);
-  const agentKind: AgentKind = fv.agentKind === 'trae' ? 'trae' : fv.agentKind === 'codex' ? 'codex' : 'claude';
+  const agentKind = requireProfileAgentKind(fv.agentKind);
   const input: CreateProfileInput = {
     profile: String(fv.profile ?? '').trim() || agentKind,
     agentKind,

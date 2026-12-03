@@ -3,14 +3,13 @@ import { registerApp } from '@larksuite/channel';
 import { randomBytes } from 'node:crypto';
 
 import { resolveAppPaths } from '@/config/app-paths';
-import type { AgentKind } from '@/config/profile-schema';
 import { loadRootConfig } from '@/config/profile-store';
 import type { TenantBrand } from '@/config/schema';
 import { log } from '@/core/logger';
 import { validateAppCredentials } from '@/utils/feishu-auth';
 
 import { HttpError } from './http';
-import { writeNewProfile } from './onboard';
+import { requireProfileAgentKind, writeNewProfile } from './onboard';
 
 /**
  * Turn an arbitrary app/bot name into a valid profile name (or '' if none).
@@ -151,11 +150,11 @@ export async function finishQrRegistration(
   const sessionId = String(fv.sessionId ?? '');
   const s = sessions.get(sessionId);
   if (!s) throw new HttpError(404, 'qr session not found or expired');
+  const agentKind = requireProfileAgentKind(fv.agentKind);
   if (s.status === 'done' && s.profile) return { profile: s.profile };
   if (s.status === 'error') throw new HttpError(400, s.error ?? '扫码创建失败');
   if (!s.app) throw new HttpError(409, '尚未完成扫码');
 
-  const agentKind: AgentKind = fv.agentKind === 'trae' ? 'trae' : fv.agentKind === 'codex' ? 'codex' : 'claude';
   const profile = String(fv.profile ?? '').trim() || s.suggestedProfile || agentKind;
   const created = await writeNewProfile(
     { profile, agentKind, appId: s.app.appId, appSecret: s.app.appSecret, tenant: s.app.tenant },

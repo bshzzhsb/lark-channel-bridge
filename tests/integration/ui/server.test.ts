@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { registerApp } from '@larksuite/channel';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,6 +15,13 @@ import {
 } from '@/config/profile-store';
 import { startUiServer } from '@/ui/server';
 import type { UiServerHandle, UiSupervisor } from '@/ui/types';
+import { validateAppCredentials } from '@/utils/feishu-auth';
+
+vi.mock('@larksuite/channel', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@larksuite/channel')>(),
+  registerApp: vi.fn(),
+}));
+vi.mock('@/utils/feishu-auth', () => ({ validateAppCredentials: vi.fn() }));
 
 const app = { id: 'cli_test', secret: '${APP_SECRET}', tenant: 'feishu' as const };
 
@@ -117,6 +125,13 @@ describe('ui server (supervisor-backed)', () => {
   it('rejects cross-origin requests', async () => {
     const res = await get('/api/status', handle.token, { origin: 'http://evil.example.com' });
     expect(res.status).toBe(403);
+  });
+
+  it.each([undefined, 'unknown-agent', 42])('rejects invalid agentKind %s when creating a profile', async (agentKind) => {
+    const res = await post('/api/profiles', handle.token, { profile: 'new-profile', agentKind });
+    expect(res.status).toBe(400);
+    expect(await json(res)).toMatchObject({ error: expect.stringContaining('agentKind') });
+    expect((await loadRootConfig(configPath))?.profiles).not.toHaveProperty('new-profile');
   });
 
   it('serves the console shell without a token', async () => {
@@ -224,5 +239,36 @@ describe('ui server (supervisor-backed)', () => {
   it('returns 404 for an unknown QR registration session', async () => {
     const res = await get('/api/profiles/qr/status?sessionId=nope', handle.token);
     expect(res.status).toBe(404);
+  });
+
+  it('requires a valid agentKind before completing a scanned QR registration', async () => {
+    vi.mocked(registerApp).mockImplementationOnce(async ({ onQRCodeReady }) => {
+      onQRCodeReady({ url: 'https://example.com/qr', expireIn: 60 });
+      return { client_id: 'cli_qr', client_secret: 'test-secret' };
+    });
+    vi.mocked(validateAppCredentials).mockResolvedValueOnce({ ok: true, botName: 'qr-bot' });
+    const start = await post('/api/profiles/qr/start', handle.token, {});
+    expect(start.status).toBe(200);
+    const { sessionId } = await json(start);
+    await expect.poll(async () => {
+      const res = await get(`/api/profiles/qr/status?sessionId=${sessionId}`, handle.token);
+      return (await json(res)).status;
+    }).toBe('scanned');
+
+    for (const agentKind of [undefined, 'unknown-agent', 42]) {
+      const res = await post('/api/profiles/qr/finish', handle.token, { sessionId, agentKind });
+      expect(res.status).toBe(400);
+      expect(await json(res)).toMatchObject({ error: expect.stringContaining('agentKind') });
+    }
+    expect((await loadRootConfig(configPath))?.profiles).not.toHaveProperty('qr-bot');
+
+    const finish = { sessionId, agentKind: 'claude' };
+    const res = await post('/api/profiles/qr/finish', handle.token, finish);
+    expect(res.status).toBe(200);
+    expect(await json(res)).toEqual({ profile: 'qr-bot' });
+
+    const retry = await post('/api/profiles/qr/finish', handle.token, finish);
+    expect(retry.status).toBe(200);
+    expect(await json(retry)).toEqual({ profile: 'qr-bot' });
   });
 });

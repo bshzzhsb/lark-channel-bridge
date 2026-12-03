@@ -25,6 +25,9 @@ export interface JsonlProcessInput {
   botIdentity?: AgentBotIdentity;
   stopGraceMs?: number;
   verifyExitBeforeDone?: boolean;
+  encodeStdin?: (prompt: string) => string;
+  stopWindowsProcessTree?: boolean;
+  logStderr?: boolean;
   formatError?: (message: string) => string;
 }
 
@@ -56,7 +59,7 @@ export function runJsonlProcess(input: JsonlProcessInput): AgentRun {
     while (nl !== -1) {
       const line = stderrBuffer.slice(0, nl);
       stderrBuffer = stderrBuffer.slice(nl + 1);
-      if (line.trim()) log.warn('agent', 'stderr', { line });
+      if (input.logStderr !== false && line.trim()) log.warn('agent', 'stderr', { line });
       if (isWindowsCommandNotFoundLine(line)) {
         runtimeError = new Error(`failed to spawn ${input.agentName}: ${line.trim()}`);
         child.stdout.destroy();
@@ -76,7 +79,8 @@ export function runJsonlProcess(input: JsonlProcessInput): AgentRun {
   child.stdin.on('error', (err) => {
     log.warn('agent', 'stdin-error', { message: err.message });
   });
-  child.stdin.end(prefixBridgeSystemPrompt(opts.prompt, input.botIdentity), 'utf8');
+  const prompt = prefixBridgeSystemPrompt(opts.prompt, input.botIdentity);
+  child.stdin.end(input.encodeStdin?.(prompt) ?? prompt, 'utf8');
 
   const stopGraceMs = opts.stopGraceMs ?? input.stopGraceMs ?? 5000;
 
@@ -87,7 +91,7 @@ export function runJsonlProcess(input: JsonlProcessInput): AgentRun {
       if (child.exitCode !== null || child.signalCode !== null) return;
       stopReason = 'interrupted';
       log.info('agent', 'stop-sigterm', { pid: child.pid ?? null, graceMs: stopGraceMs });
-      child.kill('SIGTERM');
+      stopProcess(child, 'SIGTERM', input.stopWindowsProcessTree);
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
           if (child.exitCode === null && child.signalCode === null) {
@@ -96,7 +100,7 @@ export function runJsonlProcess(input: JsonlProcessInput): AgentRun {
               graceMs: stopGraceMs,
               reason: 'grace-period-expired',
             });
-            child.kill('SIGKILL');
+            stopProcess(child, 'SIGKILL', input.stopWindowsProcessTree);
           }
           resolve();
         }, stopGraceMs);
@@ -123,6 +127,19 @@ export function runJsonlProcess(input: JsonlProcessInput): AgentRun {
       });
     },
   };
+}
+
+function stopProcess(child: JsonlChild, signal: NodeJS.Signals, stopWindowsProcessTree = false): void {
+  if (process.platform !== 'win32' || !stopWindowsProcessTree || !child.pid) {
+    child.kill(signal);
+    return;
+  }
+  // npm's .cmd shim owns the native CLI process on Windows.
+  const taskkill = spawnProcess('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+  taskkill.once('error', () => child.kill(signal));
+  taskkill.once('exit', (code) => {
+    if (code !== 0 && child.exitCode === null && child.signalCode === null) child.kill(signal);
+  });
 }
 
 async function* createEventStream(

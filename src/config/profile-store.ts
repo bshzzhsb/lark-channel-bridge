@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 
 import { writeFileAtomic } from '@/platform/atomic-write';
 
+import { isAgentKind } from './agent-kinds';
 import { resolveAppPaths } from './app-paths';
 import {
   type AgentKind,
@@ -61,6 +62,8 @@ type StoredProfileConfig = Pick<
   | 'permissions'
   | 'codex'
   | 'trae'
+  | 'doubao'
+  | 'agy'
   | 'attachments'
   | 'comments'
   | 'meeting'
@@ -101,6 +104,8 @@ function serializeProfileConfig(profile: ProfileConfig): StoredProfileConfig {
     permissions: profile.permissions,
     ...(profile.codex ? { codex: profile.codex } : {}),
     ...(profile.trae ? { trae: profile.trae } : {}),
+    ...(profile.doubao ? { doubao: profile.doubao } : {}),
+    ...(profile.agy ? { agy: profile.agy } : {}),
     attachments: profile.attachments,
     comments: {},
     meeting: profile.meeting,
@@ -301,7 +306,9 @@ async function pathExists(path: string): Promise<boolean> {
 }
 
 export function agentKindFromString(value: string | undefined): AgentKind | undefined {
-  if (value === 'claude' || value === 'codex' || value === 'trae') return value;
+  if (isAgentKind(value)) return value;
+  if (value === 'doubao-cli') return 'doubao';
+  if (value === 'agy-cli') return 'agy';
   if (value === undefined) return undefined;
   throw new Error(`unsupported agent: ${value}`);
 }

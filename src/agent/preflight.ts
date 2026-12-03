@@ -1,6 +1,7 @@
+import { type AgentKind, isAgentKind } from '@/config/agent-kinds';
 import { spawnProcess } from '@/platform/spawn';
 
-export type LocalAgentId = 'claude' | 'codex' | 'trae';
+export type LocalAgentId = AgentKind;
 
 export type AgentPreflightErrorCode =
   | 'agent-capability-unsupported'
@@ -199,6 +200,9 @@ export function formatAgentPreflightDiagnostic(diagnostic: AgentPreflightDiagnos
   const command = commandForDisplay(diagnostic);
   switch (diagnostic.code) {
     case 'agent-capability-unsupported':
+      if (diagnostic.agentId === 'doubao' || diagnostic.agentId === 'agy') {
+        return `本地 ${diagnostic.agentName} 缺少流式输入、输出或会话续接能力。请更新 CLI，并检查配置的可执行文件路径。`;
+      }
       return '本地 TRAE CLI 不支持 exec --json / exec resume。请升级到 TRAE CLI 2.0，并确认 traecli 未指向旧 CoCo。';
     case 'agent-binary-not-found':
       return [
@@ -283,7 +287,7 @@ export function isAgentPreflightDiagnostic(input: unknown): input is AgentPrefli
   return (
     typeof raw.code === 'string' &&
     raw.code.startsWith('agent-') &&
-    (raw.agentId === 'claude' || raw.agentId === 'codex' || raw.agentId === 'trae') &&
+    isAgentKind(raw.agentId) &&
     typeof raw.agentName === 'string' &&
     typeof raw.command === 'string'
   );

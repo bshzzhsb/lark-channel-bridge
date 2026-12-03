@@ -1,8 +1,10 @@
 import { constants } from 'node:fs';
 import { access } from 'node:fs/promises';
-import { delimiter, extname, isAbsolute, join } from 'node:path';
+import { delimiter, extname, isAbsolute, resolve } from 'node:path';
 
-export type AgentKind = 'claude' | 'codex' | 'trae';
+import { type AgentKind, agentKinds, localAgentCommand } from '@/config/agent-kinds';
+
+export type { AgentKind } from '@/config/agent-kinds';
 
 export interface DetectedAgent {
   kind: AgentKind;
@@ -29,10 +31,10 @@ export async function resolveExecutablePath(command: string): Promise<string> {
 }
 
 function executableCandidates(dir: string, command: string): string[] {
-  const candidates = [join(dir, command)];
+  const candidates = [resolve(dir, command)];
   if (extname(command)) return candidates;
   for (const ext of pathExts()) {
-    candidates.push(join(dir, `${command}${ext}`));
+    candidates.push(resolve(dir, `${command}${ext}`));
   }
   return candidates;
 }
@@ -45,17 +47,12 @@ function pathExts(): string[] {
 }
 
 export async function detectInstalledAgents(): Promise<DetectedAgent[]> {
-  const candidates: Array<{ kind: AgentKind; command: string }> = [
-    { kind: 'claude', command: process.env.LARK_CHANNEL_CLAUDE_BIN ?? 'claude' },
-    { kind: 'codex', command: process.env.LARK_CHANNEL_CODEX_BIN ?? 'codex' },
-    { kind: 'trae', command: process.env.LARK_CHANNEL_TRAE_BIN ?? 'traecli' },
-  ];
   const detected: DetectedAgent[] = [];
-  for (const candidate of candidates) {
+  for (const kind of agentKinds) {
     try {
       detected.push({
-        kind: candidate.kind,
-        binaryPath: await resolveExecutablePath(candidate.command),
+        kind,
+        binaryPath: await resolveExecutablePath(localAgentCommand(kind)),
       });
     } catch {
       // Missing agents are reported by the caller based on the final count.

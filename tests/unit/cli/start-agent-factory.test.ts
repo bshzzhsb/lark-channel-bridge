@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,7 +8,8 @@ import {
   assertReconnectAgentKindUnchanged,
   createRuntimeAgent,
 } from '@/cli/commands/start.js';
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { checkRuntimeAgentAvailability } from '@/runtime/agent-runtime.js';
 import { createRuntimeProfileConfig } from '@/runtime/profile-runtime.js';
 
 describe('start runtime agent factory', () => {
@@ -23,6 +24,18 @@ describe('start runtime agent factory', () => {
 
     expect(agent.id).toBe('claude');
     expect(agent.displayName).toBe('Claude Code');
+  });
+
+  it('rejects unknown agent IDs in both the factory and the availability check', async () => {
+    const id = 'unknown-agent';
+    const profile = createDefaultProfileConfig({ agentKind: 'claude', accounts: appAccount() });
+    const unrecognizedProfile = { ...profile, agentKind: id as ProfileConfig['agentKind'] };
+    expect(() => createRuntimeAgent(unrecognizedProfile, { profileDir: tmpdir() })).toThrow(`unsupported agent: ${id}`);
+
+    const isAvailable = vi.fn(async () => false);
+    const adapter = { id, displayName: 'Unknown agent', isAvailable, run: vi.fn() };
+    await expect(checkRuntimeAgentAvailability(adapter)).rejects.toThrow(`unsupported agent: ${id}`);
+    expect(isAvailable).not.toHaveBeenCalled();
   });
 
   it('creates CodexAdapter from canonical workspace permissions', () => {
