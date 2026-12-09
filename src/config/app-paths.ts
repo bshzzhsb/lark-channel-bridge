@@ -24,14 +24,13 @@ export interface AppPaths {
   larkCliTargetConfigFile: string;
   mediaDir: string;
   logsDir: string;
-  /** Sidecar file describing the running bridge's local web-config server
-   * ({ url, token, port, pid }); written on start, removed on stop. */
+  /** Discovery record for this profile process's private management server. */
   uiFile: string;
-  /** Host-level (machine-wide) sidecar for the single supervisor's console. */
+  /** Discovery record for the independent web console. */
   hostUiFile: string;
-  /** Host-level supervisor logs dir. */
+  /** Web console logs directory. */
   hostLogsDir: string;
-  /** Machine-wide lock ensuring only one supervisor runs. */
+  /** Lifetime lock shared with the former console to prevent a duplicate during upgrade. */
   hostLockFile: string;
   registryDir: string;
   userRegistryFile: string;

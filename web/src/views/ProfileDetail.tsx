@@ -56,7 +56,7 @@ export function ProfileDetail({ profile, onBack }: { profile: string; onBack: ()
       await apiPost("/api/profiles/stop", { profile });
       toast.success(`已停止 ${profile}`);
       setConfirm(false);
-      setTimeout(loadRuntime, 500);
+      await loadRuntime();
     } catch (e) {
       toast.error(String((e as Error).message ?? e));
     } finally {
@@ -69,7 +69,7 @@ export function ProfileDetail({ profile, onBack }: { profile: string; onBack: ()
     try {
       await apiPost("/api/profiles/start", { profile });
       toast.success(`已启动 ${profile}`);
-      setTimeout(loadRuntime, 500);
+      await loadRuntime();
     } catch (e) {
       toast.error(String((e as Error).message ?? e));
     } finally {
@@ -105,7 +105,7 @@ export function ProfileDetail({ profile, onBack }: { profile: string; onBack: ()
         <CardContent>
           {bots.length === 0 ? (
             <div className="flex items-center justify-between gap-3">
-              <p className="text-sm text-muted-foreground">未运行。点右上角「启动」在主进程内上线。</p>
+              <p className="text-sm text-muted-foreground">未运行。启动后将在系统后台运行。</p>
               <Button size="sm" disabled={starting} onClick={start}>{starting ? "启动中…" : "启动"}</Button>
             </div>
           ) : (
@@ -121,15 +121,14 @@ export function ProfileDetail({ profile, onBack }: { profile: string; onBack: ()
         </CardContent>
       </Card>
 
-      <ConfigView profile={profile} />
+      <ConfigView key={profile} profile={profile} runtimeId={bots[0]?.id} />
 
       <Dialog open={confirm} onOpenChange={(o) => !o && setConfirm(false)}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>停止 {profile}？</DialogTitle>
             <DialogDescription>
-              将停止该 profile 正在运行的 bot。若它是后台服务，会一并禁用自动重启（不会被 KeepAlive 拉起）；
-              下次可用 <code>lark-channel-bridge start</code> 重新启动。
+              将停止该 profile 的 bot。后台服务也会关闭开机自启，下次可直接在这里启动。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

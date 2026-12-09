@@ -7,6 +7,8 @@ import { isAgentKind } from '@/config/agent-kinds';
 import type { AppPaths } from '@/config/app-paths';
 import type { AgentKind } from '@/config/profile-schema';
 
+const RUNTIME_LOCK_STALE_MS = 30_000;
+
 export type RuntimeLockKind = 'profile' | 'app';
 
 export interface AcquiredRuntimeLock {
@@ -118,7 +120,7 @@ export async function checkRuntimeLock(target: string): Promise<{
   error?: string;
 }> {
   try {
-    const locked = await lockfile.check(target, { realpath: false });
+    const locked = await lockfile.check(target, { realpath: false, stale: RUNTIME_LOCK_STALE_MS });
     if (!locked) return { locked: false };
     const meta = await readRuntimeLockMeta(target);
     if (!meta) {
@@ -146,7 +148,7 @@ async function acquireRuntimeLock(
   try {
     release = await lockfile.lock(meta.target, {
       realpath: false,
-      stale: 30_000,
+      stale: RUNTIME_LOCK_STALE_MS,
       update: 10_000,
     });
   } catch (err) {

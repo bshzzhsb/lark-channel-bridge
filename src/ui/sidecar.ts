@@ -1,47 +1,41 @@
-import { readFile, rm } from 'node:fs/promises';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { log } from '@/core/logger';
 import { writeFileAtomic } from '@/platform/atomic-write';
 
+import { UI_HOST } from './local-server';
 import type { UiServerHandle } from './types';
 
-/**
- * Discovery record for a running bridge's local web-config server, written to
- * `<profileDir>/ui.json` (0600). The `ui` CLI command reads it to find the URL
- * + token of the live server and open the browser, instead of standing up its
- * own. `pid` lets the reader confirm the owning process is still alive.
- */
 export interface UiSidecar {
   url: string;
   token: string;
   port: number;
   pid: number;
-  startedAt: string;
+  kind: 'console' | 'profile';
+  instance: string;
+  serviceId?: string;
 }
 
 export async function writeUiSidecar(
   uiFile: string,
   handle: Pick<UiServerHandle, 'url' | 'token' | 'port'>,
-  startedAt: string,
+  identity: Pick<UiSidecar, 'kind' | 'instance' | 'serviceId'>,
 ): Promise<void> {
-  const record: UiSidecar = {
-    url: handle.url,
-    token: handle.token,
-    port: handle.port,
-    pid: process.pid,
-    startedAt,
-  };
+  const record: UiSidecar = { ...handle, ...identity, pid: process.pid };
   await mkdir(dirname(uiFile), { recursive: true });
   await writeFileAtomic(uiFile, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
 }
 
 export async function readUiSidecar(uiFile: string): Promise<UiSidecar | undefined> {
   try {
-    const parsed = JSON.parse(await readFile(uiFile, 'utf8')) as Partial<UiSidecar>;
-    if (!parsed.url || !parsed.token || typeof parsed.port !== 'number') return undefined;
-    return parsed as UiSidecar;
+    const data = JSON.parse(await readFile(uiFile, 'utf8')) as UiSidecar;
+    if (typeof data.token !== 'string' || !/^[a-f0-9]{64}$/.test(data.token)) return undefined;
+    if (!Number.isInteger(data.port) || data.port < 1 || data.port > 65535) return undefined;
+    if (!Number.isSafeInteger(data.pid) || data.pid < 1) return undefined;
+    if (data.kind !== 'console' && data.kind !== 'profile') return undefined;
+    if (typeof data.instance !== 'string' || !data.instance) return undefined;
+    return { ...data, url: `http://${UI_HOST}:${data.port}/?token=${data.token}` };
   } catch {
     return undefined;
   }
@@ -51,4 +45,26 @@ export async function removeUiSidecar(uiFile: string): Promise<void> {
   await rm(uiFile, { force: true }).catch((err) =>
     log.warn('ui', 'sidecar-remove-failed', { err: String(err) }),
   );
+}
+
+/** Connect only to a verified sidecar's loopback port. Never follow redirects. */
+export async function callLocal(
+  sidecar: UiSidecar,
+  path: string,
+  method = 'GET',
+  body?: unknown,
+  timeoutMs = 30_000,
+): Promise<{ status: number; body: unknown }> {
+  const response = await fetch(`http://${UI_HOST}:${sidecar.port}${path}`, {
+    method,
+    headers: {
+      'x-ui-token': sidecar.token,
+      'x-ui-instance': sidecar.instance,
+      'content-type': 'application/json',
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  return { status: response.status, body: await response.json() as unknown };
 }

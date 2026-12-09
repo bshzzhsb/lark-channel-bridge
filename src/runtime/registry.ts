@@ -89,6 +89,22 @@ export function readAndPrune(path: string = paths.processesFile): ProcessEntry[]
   return readRaw(path).entries;
 }
 
+/** Inspect live entries without rewriting the registry. Locks and PID scope the
+ * snapshot to the actual runtimes, including processes started outside the UI. */
+export async function readLiveEntries(registryFile: string = paths.processesFile): Promise<ProcessEntry[]> {
+  const entries = readAndPrune(registryFile);
+  const live = await Promise.all(entries.map(async (entry) => {
+    if (!Number.isSafeInteger(entry.pid) || entry.pid < 1 || !isAlive(entry.pid)) return undefined;
+    try {
+      return await isEntryStale(entry, registryFile) ? undefined : entry;
+    } catch {
+      // A lock can be between acquisition and publication of its metadata.
+      return undefined;
+    }
+  }));
+  return live.filter((entry) => entry !== undefined);
+}
+
 async function writeAtomic(entries: ProcessEntry[], path: string): Promise<void> {
   const body = `${JSON.stringify({ entries } satisfies RegistryFile, null, 2)}\n`;
   await writeFileAtomic(path, body, { mode: 0o600 });
@@ -260,6 +276,7 @@ async function withRegistryFileLock<T>(registryFile: string, fn: () => Promise<T
     realpath: false,
     stale: 30_000,
     update: 10_000,
+    retries: { retries: 8, minTimeout: 20, maxTimeout: 200 },
   });
   try {
     return await fn();

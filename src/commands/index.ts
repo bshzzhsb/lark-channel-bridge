@@ -1853,11 +1853,9 @@ async function showConfigForm(ctx: CommandContext): Promise<void> {
 
   const ms = getRunIdleTimeoutMs(ctx.controls.cfg);
   const access = ctx.controls.profileConfig.access;
-  // Surface the local web console URL when the supervisor (`--web-ui`) is
-  // running — read from the host sidecar and confirm the owning process is
-  // alive so we don't advertise a stale address.
+  // Advertise the standalone web console while its process is running.
   const sidecar = await readUiSidecar(commandProfilePaths(ctx).hostUiFile).catch(() => undefined);
-  const consoleUrl = sidecar && isAlive(sidecar.pid) ? sidecar.url : undefined;
+  const consoleUrl = sidecar?.kind === 'console' && isAlive(sidecar.pid) ? sidecar.url : undefined;
   const card = configFormCard({
     agentKind: ctx.controls.profileConfig.agentKind,
     mode: ctx.controls.profileConfig.mode,

@@ -110,6 +110,26 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
+### 本地 Web 控制台
+
+```bash
+lark-channel-bridge web-ui       # 启动或复用后台控制台，打印访问地址
+lark-channel-bridge ui           # 在浏览器打开已运行的控制台
+lark-channel-bridge ui --print   # 打印访问地址
+lark-channel-bridge web-ui stop  # 只停止控制台
+```
+
+没有 profile 时也可以启动控制台，并通过页面创建第一个 profile。控制台管理当前 `LARK_CHANNEL_HOME` 下的 profile，普通 `run` 和后台 `start` 启动的 bot 都可见，在线修改即时生效。通过页面启动 profile 会创建或复用系统后台服务并启用开机自启，停止后台服务时会关闭自启。关闭控制台后 bot 继续运行。
+
+旧版用过 `start --web-ui` 的用户，可以在升级前用旧版本执行 `unregister --web-ui` 清理旧注册。如果已经升级，可以用新版直接清理旧 `supervisor` 服务。如果也有名为 `supervisor` 的 profile，先确认注册的服务执行的是 `run --web-ui` 再清理。
+
+```bash
+lark-channel-bridge unregister --profile supervisor
+lark-channel-bridge web-ui
+```
+
+请使用注册旧服务时的系统用户和 `LARK_CHANNEL_HOME`。清理时会停止旧控制台托管的 bot。随后可在新控制台启动这些 profile，或执行 `start --profile <name>`，原配置和会话会继续沿用。仍在运行旧版二进制的 bot 需重启一次才能即时应用设置。若控制台无法确认旧 Windows 任务的归属，用新版执行 `start --profile <name>` 重新注册该任务。
+
 ## 命令速查
 
 ### 宿主 CLI

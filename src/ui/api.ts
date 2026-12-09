@@ -78,7 +78,7 @@ export interface ConfigView {
      * requireMentionInGroup. Absent chats follow the global setting. */
     chatRequireMention: Record<string, boolean>;
   };
-  /** True when edits to this profile apply live (its process hosts the UI). */
+  /** True when edits to this profile apply in its running process. */
   live: boolean;
 }
 
@@ -295,7 +295,7 @@ function parseConfigBody(state: MutableProfileState, body: unknown): ParsedConfi
 }
 
 /**
- * Apply a settings change to the profile whose process hosts the UI — live,
+ * Apply a settings change in the profile’s running process — live,
  * in-memory, no restart. Runs the lark-cli identity policy (with rollback) like
  * the chat form. Use {@link applyConfigToDisk} for other profiles.
  */
@@ -330,8 +330,7 @@ export async function applyConfig(rt: UiRuntime, body: unknown): Promise<ConfigV
 }
 
 /**
- * Persist a settings change for a non-hosting profile (running elsewhere or
- * not at all). Writes to disk only — the lark-cli identity policy is NOT run
+ * Persist a settings change for an offline profile. Writes to disk only — the lark-cli identity policy is NOT run
  * here (it would spawn lark-cli against a maybe-unbound profile); it's applied
  * from `mode`/preset when that profile next starts (see preflight). Takes
  * effect on that profile's next start/restart.

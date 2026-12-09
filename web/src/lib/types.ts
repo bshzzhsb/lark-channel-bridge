@@ -53,7 +53,7 @@ export interface ConfigView {
     /** chat_id → per-chat @-mention override (overrides requireMentionInGroup). */
     chatRequireMention: Record<string, boolean>;
   };
-  /** True when this profile's process hosts the UI (edits apply live). */
+  /** True when edits are sent to the running profile. */
   live?: boolean;
 }
 

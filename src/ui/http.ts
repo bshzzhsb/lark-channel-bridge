@@ -23,8 +23,8 @@ export function isLocalRequest(req: IncomingMessage): boolean {
 export function checkToken(req: IncomingMessage, url: URL, token: string): boolean {
   const provided =
     (req.headers['x-ui-token'] as string | undefined) ?? url.searchParams.get('token') ?? '';
-  if (provided.length !== token.length) return false;
-  return timingSafeEqual(Buffer.from(provided), Buffer.from(token));
+  const bytes = Buffer.from(provided);
+  return bytes.length === token.length && timingSafeEqual(bytes, Buffer.from(token));
 }
 
 export async function readJsonBody(req: IncomingMessage): Promise<unknown> {

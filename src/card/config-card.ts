@@ -24,7 +24,7 @@ export interface ConfigFormOpts {
   allowedChats: string[];
   admins: string[];
   knownChats: KnownChat[];
-  /** URL of the running local web console (supervisor `--web-ui` mode). Shown
+  /** URL of the running standalone web console. Shown
    * at the top of the card when present; omitted when no console is running. */
   consoleUrl?: string;
 }

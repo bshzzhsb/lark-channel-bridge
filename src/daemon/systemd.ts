@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { paths } from '@/config/paths';
@@ -9,6 +9,8 @@ import {
   daemonLogDir,
   daemonStderrPath,
   daemonStdoutPath,
+  SERVICE_ID_ENV,
+  serviceProfileId,
   systemdUnitName,
   systemdUnitPath,
 } from './paths';
@@ -22,14 +24,21 @@ export interface UnitInputs {
    * tools (lark-cli, claude) can be resolved by name. systemd user units
    * inherit a minimal env otherwise. */
   envPath: string;
-  /** Service id (profile name, or the reserved supervisor id) — drives the
-   * unit name and log paths. */
+  /** Profile name used to derive the unit name and log paths. */
   profile: string;
-  /** CLI args after the entry path, e.g. `['run', '--profile', 'claude']` or
-   * `['run', '--web-ui']`. */
+  /** CLI args after the entry path, e.g. `['run', '--profile', 'claude']`. */
   runArgs: string[];
   /** Root directory for config/profile state. */
   channelHome: string;
+}
+
+function escape(value: string): string {
+  return value.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/%/g, '%%');
+}
+
+function unitArg(value: string): string {
+  if (/^[\p{L}\p{N}_.-]+$/u.test(value)) return value;
+  return `"${escape(value).replace(/\$/g, () => '$$')}"`;
 }
 
 /**
@@ -46,10 +55,7 @@ export interface UnitInputs {
  * this in the user-facing success message.
  */
 export function buildUnit(inputs: UnitInputs): string {
-  const escape = (s: string): string => s.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-  // Profile names / flags are validated safe tokens (no spaces), so appending
-  // them unquoted is fine.
-  const runArgs = inputs.runArgs.join(' ');
+  const runArgs = inputs.runArgs.map(unitArg).join(' ');
   return `[Unit]
 Description=Lark Channel Bridge bot
 After=network-online.target
@@ -60,17 +66,18 @@ Type=simple
 ExecStart="${escape(inputs.nodePath)}" "${escape(inputs.bridgeEntryPath)}" ${runArgs}
 Restart=always
 RestartSec=5
-StandardOutput=append:${daemonStdoutPath(inputs.profile)}
-StandardError=append:${daemonStderrPath(inputs.profile)}
+StandardOutput=append:${daemonStdoutPath(inputs.profile, inputs.channelHome).replace(/%/g, '%%')}
+StandardError=append:${daemonStderrPath(inputs.profile, inputs.channelHome).replace(/%/g, '%%')}
 Environment="PATH=${escape(inputs.envPath)}"
 Environment="LARK_CHANNEL_HOME=${escape(inputs.channelHome)}"
+Environment="${SERVICE_ID_ENV}=${serviceProfileId(inputs.profile)}"
 
 [Install]
 WantedBy=default.target
 `;
 }
 
-export async function writeUnit(profile: string, runArgs: string[] = ['run']): Promise<void> {
+export async function writeUnit(profile: string, runArgs: string[] = ['run'], rootDir = paths.rootDir): Promise<void> {
   const bridgeEntryPath = process.argv[1];
   if (!bridgeEntryPath) {
     throw new Error('cannot determine bridge entry path (process.argv[1] is empty)');
@@ -81,11 +88,11 @@ export async function writeUnit(profile: string, runArgs: string[] = ['run']): P
     envPath: process.env.PATH ?? '',
     profile,
     runArgs,
-    channelHome: paths.rootDir,
+    channelHome: rootDir,
   });
   const unitPath = systemdUnitPath(profile);
   await mkdir(dirname(unitPath), { recursive: true });
-  await mkdir(daemonLogDir(profile), { recursive: true });
+  await mkdir(daemonLogDir(profile, rootDir), { recursive: true });
   await writeFile(unitPath, content, 'utf8');
 }
 
@@ -168,4 +175,11 @@ export async function waitUntilInactive(profile: string, timeoutMs = 5000): Prom
 
 export async function deleteUnit(profile: string): Promise<void> {
   await rm(systemdUnitPath(profile), { force: true });
+}
+
+export async function matchesProfile(profile: string, rootDir: string): Promise<boolean> {
+  const lines = (await readFile(systemdUnitPath(profile), 'utf8')).split(/\r?\n/);
+  const command = lines.find((line) => line.startsWith('ExecStart='));
+  return lines.includes(`Environment="LARK_CHANNEL_HOME=${escape(rootDir)}"`) &&
+    command?.endsWith(` run --profile ${unitArg(profile)}`) === true;
 }

@@ -5,6 +5,7 @@ import {
   daemonStderrPath,
   daemonStdoutPath,
   launchAgentLabel,
+  SERVICE_ID_ENV,
   serviceProfileId,
   systemdUnitName,
   windowsTaskName,
@@ -53,21 +54,22 @@ describe('profile-scoped daemon paths and arguments', () => {
     expect(buildLauncherCmd(inputs)).toContain('set "LARK_CHANNEL_HOME=/tmp/lark-channel-home"');
   });
 
-  it('supervisor service runs `run --web-ui` with no --profile', () => {
+  it('marks the service process and quotes profile arguments containing shell characters', () => {
     const inputs = {
       nodePath: '/usr/local/bin/node',
       bridgeEntryPath: '/repo/bin/lark-channel-bridge.mjs',
       envPath: '/usr/local/bin:/usr/bin',
-      profile: 'supervisor',
-      runArgs: ['run', '--web-ui'],
+      profile: 'bot&%PATH%',
+      runArgs: ['run', '--profile', 'bot&%PATH%'],
       channelHome: '/tmp/lark-channel-home',
     };
+    const serviceId = serviceProfileId(inputs.profile);
 
-    expect(buildPlist(inputs)).toContain('<string>--web-ui</string>');
-    expect(buildPlist(inputs)).not.toContain('--profile');
-    expect(buildUnit(inputs)).toContain('run --web-ui');
-    expect(buildUnit(inputs)).not.toContain('--profile');
-    expect(buildLauncherCmd(inputs)).toContain('run --web-ui');
-    expect(buildLauncherCmd(inputs)).not.toContain('--profile');
+    expect(buildPlist(inputs)).toContain('<string>bot&amp;%PATH%</string>');
+    expect(buildPlist(inputs)).toContain(`<key>${SERVICE_ID_ENV}</key>\n        <string>${serviceId}</string>`);
+    expect(buildUnit(inputs)).toContain('run --profile "bot&%%PATH%%"');
+    expect(buildUnit(inputs)).toContain(`Environment="${SERVICE_ID_ENV}=${serviceId}"`);
+    expect(buildLauncherCmd(inputs)).toContain('run --profile "bot&%%PATH%%"');
+    expect(buildLauncherCmd(inputs)).toContain(`set "${SERVICE_ID_ENV}=${serviceId}"`);
   });
 });

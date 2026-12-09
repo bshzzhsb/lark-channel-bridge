@@ -26,7 +26,7 @@ import {
   runServiceUnregister,
 } from './commands/service';
 import { runStart } from './commands/start';
-import { runUi } from './commands/ui';
+import { runUi, runWebUi, serveWebUi, stopWebUi } from './commands/ui';
 
 const program = new Command();
 
@@ -42,7 +42,6 @@ program
   .description('Run the bridge in the foreground (was `start` in older versions)')
   .option('-c, --config <path>', 'path to config file')
   .option('--profile <name>', 'profile name to run')
-  .option('--web-ui', 'run the machine-wide supervisor + local web console (hosts all profiles); default is a single-profile headless run')
   .option('--agent <kind>', 'agent kind for a new profile (claude, codex, trae, doubao or agy)')
   .option('--workspace <path>', 'initial working directory for first-run profile bootstrap')
   .option('--app-id <id>', 'use an existing Lark/Feishu app instead of QR app creation')
@@ -52,7 +51,6 @@ program
   .action(async (opts: {
     config?: string;
     profile?: string;
-    webUi?: boolean;
     agent?: string;
     workspace?: string;
     appId?: string;
@@ -139,10 +137,17 @@ profile
     });
   });
 
+const webUi = program
+  .command('web-ui')
+  .description('Start the local web console in the background')
+  .action(runWebUi);
+webUi.command('stop').description('Stop the local web console').action(stopWebUi);
+webUi.command('serve', { hidden: true }).action(serveWebUi);
+
 program
   .command('ui')
   .description('Open the local web console (config, profiles, online bots) in your browser')
-  .option('--profile <name>', 'profile name (defaults to active profile)')
+  .option('--profile <name>', 'accepted for compatibility; the console manages all profiles')
   .option('--print', 'print the URL instead of opening a browser')
   .action(async (opts: { profile?: string; print?: boolean }) => {
     await runUi(opts);
@@ -168,7 +173,6 @@ program
   .command('start')
   .description('Install (if needed) and start the bridge as an OS-managed daemon')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .option('--web-ui', 'run the supervisor + web console as the background service (hosts all profiles) instead of a single profile')
   .option('--agent <kind>', 'agent kind for first-run profile bootstrap (claude, codex, trae, doubao or agy)')
   .option('--workspace <path>', 'initial working directory for first-run profile bootstrap')
   .option('--app-id <id>', 'use an existing Lark/Feishu app instead of QR app creation')
@@ -177,7 +181,6 @@ program
   .option('--skip-check-lark-cli', 'skip lark-cli pre-flight check (auto-install + bind)')
   .action(async (opts: {
     profile?: string;
-    webUi?: boolean;
     agent?: string;
     workspace?: string;
     appId?: string;
@@ -192,36 +195,32 @@ program
   .command('stop')
   .description('Stop the OS-managed daemon and disable autostart (service definition stays)')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .option('--web-ui', 'target the supervisor service (auto-detected when no per-profile service exists)')
-  .action(async (opts: { profile?: string; webUi?: boolean }) => {
-    await runServiceStop({ profile: opts.profile, webUi: opts.webUi });
+  .action(async (opts: { profile?: string }) => {
+    await runServiceStop(opts);
   });
 
 program
   .command('restart')
   .description('Restart the OS-managed daemon')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .option('--web-ui', 'target the supervisor service instead of a per-profile one')
-  .action(async (opts: { profile?: string; webUi?: boolean }) => {
-    await runServiceRestart({ profile: opts.profile, webUi: opts.webUi });
+  .action(async (opts: { profile?: string }) => {
+    await runServiceRestart(opts);
   });
 
 program
   .command('status')
   .description('Show OS service status (pid, last exit, log paths)')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .option('--web-ui', 'target the supervisor service instead of a per-profile one')
-  .action(async (opts: { profile?: string; webUi?: boolean }) => {
-    await runServiceStatus({ profile: opts.profile, webUi: opts.webUi });
+  .action(async (opts: { profile?: string }) => {
+    await runServiceStatus(opts);
   });
 
 program
   .command('unregister')
   .description('Remove the OS service registration (bootout + delete plist)')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .option('--web-ui', 'target the supervisor service instead of a per-profile one')
-  .action(async (opts: { profile?: string; webUi?: boolean }) => {
-    await runServiceUnregister({ profile: opts.profile, webUi: opts.webUi });
+  .action(async (opts: { profile?: string }) => {
+    await runServiceUnregister(opts);
   });
 
 const secrets = program
