@@ -110,6 +110,26 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
+### Local web console
+
+```bash
+lark-channel-bridge web-ui       # Start or reuse the background console and print its URL
+lark-channel-bridge ui           # Open the running console in a browser
+lark-channel-bridge ui --print   # Print the URL
+lark-channel-bridge web-ui stop  # Stop the console independently of the bots
+```
+
+The console can start before any profiles exist. It manages profiles in the current `LARK_CHANNEL_HOME`, including bots launched with `run` or `start`. Settings for running bots apply immediately. Starting a profile from the console creates or reuses its OS service and enables autostart. Stopping a service-backed profile disables autostart. Bots keep running when the console closes.
+
+If you used `start --web-ui` on an older version, run `unregister --web-ui` with that version before upgrading. If you already upgraded, the current CLI can remove the old `supervisor` service directly. If you have a profile named `supervisor`, first check that the registered service runs `run --web-ui`.
+
+```bash
+lark-channel-bridge unregister --profile supervisor
+lark-channel-bridge web-ui
+```
+
+Run these commands under the same user and `LARK_CHANNEL_HOME` that you used to register the old service. Unregistering stops any bots still hosted by the old supervisor. Start those profiles again in the new console or with `start --profile <name>` to reuse their existing config and sessions. Restart bots still running the older binary to enable live settings. If the console cannot identify a legacy Windows task, reinstall it with `start --profile <name>` using the current version.
+
 ## Commands
 
 ### Host CLI

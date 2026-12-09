@@ -1,3 +1,7 @@
+import { resolve } from 'node:path';
+
+import { paths } from '@/config/paths';
+
 import * as launchd from './launchd';
 import { launchAgentPlistPath, systemdUnitPath, windowsTaskName } from './paths';
 import * as schtasks from './schtasks';
@@ -68,13 +72,13 @@ export interface ServiceAdapter {
   parseStatus(text: string): { pid?: string; lastExit?: string };
 }
 
-function makeLaunchdAdapter(profile: string, runArgs: string[]): ServiceAdapter {
+function makeLaunchdAdapter(profile: string, runArgs: string[], rootDir: string): ServiceAdapter {
   return {
     platformName: 'launchd (macOS)',
     fileExists: () => launchd.plistExists(profile),
     isRunning: () => launchd.isLoaded(profile),
     servicePath: () => launchAgentPlistPath(profile),
-    install: () => launchd.writePlist(profile, runArgs),
+    install: () => launchd.writePlist(profile, runArgs, rootDir),
     // A previous `stop` may have left the job disabled in launchd's override
     // DB, where it would stay dead through bootstrap. Always enable first.
     start: () => {
@@ -102,14 +106,14 @@ function makeLaunchdAdapter(profile: string, runArgs: string[]): ServiceAdapter 
   };
 }
 
-function makeSystemdAdapter(profile: string, runArgs: string[]): ServiceAdapter {
+function makeSystemdAdapter(profile: string, runArgs: string[], rootDir: string): ServiceAdapter {
   return {
     platformName: 'systemd (Linux user)',
     fileExists: () => systemd.unitExists(profile),
     isRunning: () => systemd.isActive(profile),
     servicePath: () => systemdUnitPath(profile),
     install: async () => {
-      await systemd.writeUnit(profile, runArgs);
+      await systemd.writeUnit(profile, runArgs, rootDir);
       // systemd needs daemon-reload after any unit file change.
       systemd.daemonReload();
     },
@@ -135,7 +139,7 @@ function makeSystemdAdapter(profile: string, runArgs: string[]): ServiceAdapter 
   };
 }
 
-function makeSchtasksAdapter(profile: string, runArgs: string[]): ServiceAdapter {
+function makeSchtasksAdapter(profile: string, runArgs: string[], rootDir: string): ServiceAdapter {
   return {
     platformName: 'Task Scheduler (Windows)',
     fileExists: () => schtasks.isTaskRegistered(profile),
@@ -145,7 +149,7 @@ function makeSchtasksAdapter(profile: string, runArgs: string[]): ServiceAdapter
     // The task name is what the user would search for in Task Scheduler UI.
     servicePath: () => windowsTaskName(profile),
     install: async () => {
-      const r = await schtasks.installTask(profile, runArgs);
+      const r = await schtasks.installTask(profile, runArgs, rootDir);
       if (!r.ok) throw new Error(r.stderr || 'schtasks /Create failed');
     },
     // Mirror launchd: a previous `stop` disabled the task, and a disabled
@@ -161,7 +165,7 @@ function makeSchtasksAdapter(profile: string, runArgs: string[]): ServiceAdapter
     restart: () => schtasks.restartTask(profile),
     waitUntilStopped: (timeoutMs) => schtasks.waitUntilStopped(profile, timeoutMs),
     deleteFile: async () => {
-      await schtasks.deleteTask(profile);
+      await schtasks.deleteTask(profile, rootDir);
     },
     describeStatus: () => schtasks.describeTask(profile),
     parseStatus: (text) => ({
@@ -179,17 +183,24 @@ function makeSchtasksAdapter(profile: string, runArgs: string[]): ServiceAdapter
  * Return the right adapter for the current platform, or null if this OS
  * isn't supported. Callers should null-check and surface a friendly error.
  *
- * `runArgs` are the CLI args the daemon launches with (e.g.
- * `['run', '--profile', 'claude']` for a classic per-profile service, or
- * `['run', '--web-ui']` for the supervisor service). They only matter for
- * `install()`; stop/status/etc. ignore them.
+ * `runArgs` supplies the profile command written by `install()`.
  */
 export function getServiceAdapter(
   profile = 'claude',
   runArgs: string[] = ['run'],
+  rootDir = paths.rootDir,
 ): ServiceAdapter | null {
-  if (process.platform === 'darwin') return makeLaunchdAdapter(profile, runArgs);
-  if (process.platform === 'linux') return makeSystemdAdapter(profile, runArgs);
-  if (process.platform === 'win32') return makeSchtasksAdapter(profile, runArgs);
+  const channelHome = resolve(rootDir);
+  if (process.platform === 'darwin') return makeLaunchdAdapter(profile, runArgs, channelHome);
+  if (process.platform === 'linux') return makeSystemdAdapter(profile, runArgs, channelHome);
+  if (process.platform === 'win32') return makeSchtasksAdapter(profile, runArgs, channelHome);
   return null;
+}
+
+/** Check that a registered service actually targets this profile and state root. */
+export async function matchesProfileService(profile: string, rootDir: string): Promise<boolean> {
+  if (process.platform === 'darwin') return launchd.matchesProfile(profile, rootDir);
+  if (process.platform === 'linux') return systemd.matchesProfile(profile, rootDir);
+  if (process.platform === 'win32') return schtasks.matchesProfile(profile, rootDir);
+  return false;
 }

@@ -21,7 +21,7 @@ vi.mock('@/daemon/service-adapter', () => ({
 }));
 
 vi.mock('@/daemon/paths', () => ({
-  SUPERVISOR_SERVICE_ID: 'supervisor',
+  LEGACY_SUPERVISOR_SERVICE_ID: 'supervisor',
 }));
 
 const { runKillCli } = await import('@/cli/commands/ps');
@@ -54,8 +54,8 @@ describe('kill on OS-managed processes', () => {
     // Killing it would only hand the pid back to launchd's KeepAlive.
     expect(kill).not.toHaveBeenCalled();
     expect(errors.join('\n')).toContain('由 launchd (macOS) 托管');
-    expect(errors.join('\n')).toContain('lark-channel-bridge stop --web-ui');
-    expect(errors.join('\n')).toContain('lark-channel-bridge restart --web-ui');
+    expect(errors.join('\n')).toContain('lark-channel-bridge unregister --web-ui');
+    expect(errors.join('\n')).toContain('lark-channel-bridge web-ui');
 
     exit.mockRestore();
     kill.mockRestore();

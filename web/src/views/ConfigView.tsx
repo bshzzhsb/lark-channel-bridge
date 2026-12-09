@@ -36,7 +36,7 @@ import type {
   UserChat,
 } from "@/lib/types";
 
-export function ConfigView({ profile }: { profile: string }) {
+export function ConfigView({ profile, runtimeId }: { profile: string; runtimeId?: string }) {
   const [cfg, setCfg] = useState<ConfigData | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,28 +44,42 @@ export function ConfigView({ profile }: { profile: string }) {
   // known chats and topped up with names captured when adding from the picker.
   const [chatNames, setChatNames] = useState<Record<string, string>>({});
 
-  const load = () =>
-    apiGet<ConfigData>(`/api/config?profile=${encodeURIComponent(profile)}`)
-      .then((c) => {
-        setCfg(c);
-        setError(null);
-      })
-      .catch((e) => setError(String(e.message ?? e)));
-
-  const loadChatNames = () =>
-    apiGet<{ chats: { id: string; name: string }[] }>(`/api/chats?profile=${encodeURIComponent(profile)}`)
-      .then((r) => setChatNames((m) => ({ ...m, ...Object.fromEntries(r.chats.map((c) => [c.id, c.name])) })))
-      .catch(() => {});
+  const reload = async () => {
+    try {
+      const next = await apiGet<ConfigData>(`/api/config?profile=${encodeURIComponent(profile)}`);
+      setCfg(next);
+      setError(null);
+    } catch (err) {
+      setError(String((err as Error).message ?? err));
+    }
+  };
 
   useEffect(() => {
-    setCfg(null);
-    setChatNames({});
-    load();
-    void loadChatNames();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [profile]);
+    let cancelled = false;
+    const target = encodeURIComponent(profile);
+    void apiGet<ConfigData>(`/api/config?profile=${target}`)
+      .then((next) => {
+        if (cancelled) return;
+        setCfg((current) => current ? { ...current, live: next.live, access: next.access } : next);
+        setError(null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(String(err.message ?? err));
+      });
+    void apiGet<{ chats: { id: string; name: string }[] }>(`/api/chats?profile=${target}`)
+      .then(({ chats }) => {
+        if (!cancelled) setChatNames(Object.fromEntries(chats.map(({ id, name }) => [id, name])));
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [profile, runtimeId]);
 
-  if (error) return <p className="text-destructive text-sm">加载失败：{error}</p>;
+  if (error) return (
+    <div className="flex items-center gap-3">
+      <p className="text-destructive text-sm">加载失败：{error}</p>
+      <Button variant="outline" size="sm" onClick={reload}>重试</Button>
+    </div>
+  );
   if (!cfg) return <p className="text-muted-foreground text-sm">加载中…</p>;
 
   const set = <K extends keyof ConfigData>(k: K, v: ConfigData[K]) =>
@@ -233,7 +247,7 @@ export function ConfigView({ profile }: { profile: string }) {
       </Card>
 
       <div className="sticky bottom-0 flex justify-end gap-2 border-t bg-background/90 py-3 backdrop-blur">
-        <Button variant="outline" onClick={() => load()} disabled={saving}>重新加载</Button>
+        <Button variant="outline" onClick={reload} disabled={saving}>重新加载</Button>
         <Button onClick={save} disabled={saving}>{saving ? "保存中…" : "保存"}</Button>
       </div>
     </div>

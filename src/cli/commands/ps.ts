@@ -1,4 +1,4 @@
-import { SUPERVISOR_SERVICE_ID } from '@/daemon/paths';
+import { LEGACY_SUPERVISOR_SERVICE_ID } from '@/daemon/paths';
 import { getServiceAdapter } from '@/daemon/service-adapter';
 import type { ProcessEntry } from '@/runtime/registry';
 import { isAlive,readAndPrune, resolveTarget } from '@/runtime/registry';
@@ -84,7 +84,7 @@ function findOwningService(
   entry: ProcessEntry,
 ): { platformName: string; stopHint: string; restartHint: string } | undefined {
   const candidates = [
-    { serviceId: SUPERVISOR_SERVICE_ID, flag: '--web-ui' },
+    { serviceId: LEGACY_SUPERVISOR_SERVICE_ID, flag: '--web-ui' },
     { serviceId: entry.profileName, flag: `--profile ${entry.profileName}` },
   ];
   for (const { serviceId, flag } of candidates) {
@@ -94,8 +94,10 @@ function findOwningService(
     if (!pid || Number(pid) !== entry.pid) continue;
     return {
       platformName: adapter.platformName,
-      stopHint: `lark-channel-bridge stop ${flag}`,
-      restartHint: `lark-channel-bridge restart ${flag}`,
+      stopHint: flag === '--web-ui'
+        ? '用旧版本的 lark-channel-bridge unregister --web-ui 清理旧控制台服务'
+        : `lark-channel-bridge stop ${flag}`,
+      restartHint: flag === '--web-ui' ? '迁移到 lark-channel-bridge web-ui' : `lark-channel-bridge restart ${flag}`,
     };
   }
   return undefined;

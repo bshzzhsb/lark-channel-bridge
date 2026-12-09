@@ -12,14 +12,11 @@ import { paths } from '@/config/paths';
  */
 export const SERVICE_NAME = 'lark-channel-bridge.bot';
 
-/**
- * Reserved service id for the machine-wide supervisor+console daemon
- * (`start --web-ui`). Keyed distinctly from any real profile so the supervisor
- * service has a fixed label/log path (one per machine) and never flaps against
- * per-profile classic services. It passes `serviceProfileId` validation, so it
- * flows through the same label/unit/task/log helpers as a profile.
- */
-export const SUPERVISOR_SERVICE_ID = 'supervisor';
+/** Identifies a bridge launched from an OS service definition. */
+export const SERVICE_ID_ENV = 'LARK_CHANNEL_BRIDGE_SERVICE_ID';
+
+/** Previous console service id, used to recognize its registrations during upgrade. */
+export const LEGACY_SUPERVISOR_SERVICE_ID = 'supervisor';
 
 export function serviceProfileId(profile: string): string {
   const trimmed = profile.trim();
@@ -92,8 +89,8 @@ export function windowsTaskName(profile: string = paths.profile): string {
  * command line directly, but we want stdout/stderr redirection + a PATH
  * override, which means wrapping in a script.
  */
-export function windowsLauncherCmdPath(profile: string = paths.profile): string {
-  return join(paths.appDir, 'daemon', serviceProfileId(profile), 'launcher.cmd');
+export function windowsLauncherCmdPath(profile: string = paths.profile, rootDir = paths.rootDir): string {
+  return join(rootDir, 'daemon', serviceProfileId(profile), 'launcher.cmd');
 }
 
 // === Daemon log paths (platform-agnostic) ===
@@ -103,14 +100,14 @@ export function windowsLauncherCmdPath(profile: string = paths.profile): string 
  * `~/.lark-channel/logs/` so users only need to remember one path. Filenames
  * are `daemon-*` to keep them distinct from the rolling per-day JSON files.
  */
-export function daemonLogDir(profile: string = paths.profile): string {
-  return join(resolveAppPaths({ rootDir: paths.rootDir, profile }).logsDir, 'daemon');
+export function daemonLogDir(profile: string = paths.profile, rootDir = paths.rootDir): string {
+  return join(resolveAppPaths({ rootDir, profile }).logsDir, 'daemon');
 }
 
-export function daemonStdoutPath(profile: string = paths.profile): string {
-  return join(daemonLogDir(profile), 'daemon-stdout.log');
+export function daemonStdoutPath(profile: string = paths.profile, rootDir = paths.rootDir): string {
+  return join(daemonLogDir(profile, rootDir), 'daemon-stdout.log');
 }
 
-export function daemonStderrPath(profile: string = paths.profile): string {
-  return join(daemonLogDir(profile), 'daemon-stderr.log');
+export function daemonStderrPath(profile: string = paths.profile, rootDir = paths.rootDir): string {
+  return join(daemonLogDir(profile, rootDir), 'daemon-stderr.log');
 }

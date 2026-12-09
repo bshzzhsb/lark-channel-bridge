@@ -36,8 +36,8 @@ describe('launchd autostart lifecycle', () => {
   });
 
   it('stop disables the job so RunAtLoad cannot revive it at the next login', () => {
-    const label = launchAgentLabel('supervisor');
-    const adapter = getServiceAdapter('supervisor', ['run', '--web-ui']);
+    const label = launchAgentLabel('claude');
+    const adapter = getServiceAdapter('claude', ['run', '--profile', 'claude']);
 
     const result = adapter?.stopAndDisableAutostart() as { ok: boolean };
 
@@ -52,7 +52,7 @@ describe('launchd autostart lifecycle', () => {
 
   it('reports the bootout failure rather than the follow-up disable', () => {
     mocks.spawnSync.mockReturnValueOnce({ status: 3, stdout: '', stderr: 'Boot-out failed' });
-    const adapter = getServiceAdapter('supervisor', ['run', '--web-ui']);
+    const adapter = getServiceAdapter('claude', ['run', '--profile', 'claude']);
 
     const result = adapter?.stopAndDisableAutostart() as { ok: boolean; stderr: string };
 
@@ -61,8 +61,8 @@ describe('launchd autostart lifecycle', () => {
   });
 
   it('start re-enables before bootstrap so a stopped service can come back', () => {
-    const label = launchAgentLabel('supervisor');
-    const adapter = getServiceAdapter('supervisor', ['run', '--web-ui']);
+    const label = launchAgentLabel('claude');
+    const adapter = getServiceAdapter('claude', ['run', '--profile', 'claude']);
 
     adapter?.start();
 
@@ -74,7 +74,7 @@ describe('launchd autostart lifecycle', () => {
   });
 
   it('disableAutostart touches only the override DB, never the running job', () => {
-    const adapter = getServiceAdapter('supervisor', ['run', '--web-ui']);
+    const adapter = getServiceAdapter('claude', ['run', '--profile', 'claude']);
 
     adapter?.disableAutostart();
 
@@ -82,7 +82,7 @@ describe('launchd autostart lifecycle', () => {
   });
 
   it('plain stop (used when bouncing during start) leaves autostart intact', () => {
-    const adapter = getServiceAdapter('supervisor', ['run', '--web-ui']);
+    const adapter = getServiceAdapter('claude', ['run', '--profile', 'claude']);
 
     adapter?.stop();
 

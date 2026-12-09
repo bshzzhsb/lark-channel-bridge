@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 import { paths } from '@/config/paths';
@@ -9,6 +9,8 @@ import {
   daemonLogDir,
   daemonStderrPath,
   daemonStdoutPath,
+  SERVICE_ID_ENV,
+  serviceProfileId,
   windowsLauncherCmdPath,
   windowsTaskName,
 } from './paths';
@@ -20,14 +22,20 @@ export interface LauncherInputs {
   bridgeEntryPath: string;
   /** PATH for the child process; baked into the .cmd via `set PATH=`. */
   envPath: string;
-  /** Service id (profile name, or the reserved supervisor id) — drives the
-   * task name and log paths. */
+  /** Profile name used to derive the task name and log paths. */
   profile: string;
-  /** CLI args after the entry path, e.g. `['run', '--profile', 'claude']` or
-   * `['run', '--web-ui']`. */
+  /** CLI args after the entry path, e.g. `['run', '--profile', 'claude']`. */
   runArgs: string[];
   /** Root directory for config/profile state. */
   channelHome: string;
+}
+
+function batchValue(value: string): string {
+  return value.replace(/%/g, '%%');
+}
+
+function batchArg(value: string): string {
+  return /^[\p{L}\p{N}_.-]+$/u.test(value) ? value : `"${batchValue(value)}"`;
 }
 
 /**
@@ -43,18 +51,20 @@ export interface LauncherInputs {
  * daemon restarts.
  */
 export function buildLauncherCmd(inputs: LauncherInputs): string {
-  // Profile names / flags are validated safe tokens (no spaces).
-  const runArgs = inputs.runArgs.join(' ');
+  const runArgs = inputs.runArgs.map(batchArg).join(' ');
   return [
     '@echo off',
-    `set "LARK_CHANNEL_HOME=${inputs.channelHome}"`,
-    `set "PATH=${inputs.envPath}"`,
-    `"${inputs.nodePath}" "${inputs.bridgeEntryPath}" ${runArgs} >> "${daemonStdoutPath(inputs.profile)}" 2>> "${daemonStderrPath(inputs.profile)}"`,
+    'chcp 65001 >nul',
+    'setlocal DisableDelayedExpansion',
+    `set "LARK_CHANNEL_HOME=${batchValue(inputs.channelHome)}"`,
+    `set "${SERVICE_ID_ENV}=${serviceProfileId(inputs.profile)}"`,
+    `set "PATH=${batchValue(inputs.envPath)}"`,
+    `"${batchValue(inputs.nodePath)}" "${batchValue(inputs.bridgeEntryPath)}" ${runArgs} >> "${batchValue(daemonStdoutPath(inputs.profile, inputs.channelHome))}" 2>> "${batchValue(daemonStderrPath(inputs.profile, inputs.channelHome))}"`,
     '',
   ].join('\r\n');
 }
 
-async function writeLauncherCmd(profile: string, runArgs: string[] = ['run']): Promise<void> {
+async function writeLauncherCmd(profile: string, runArgs: string[], rootDir: string): Promise<void> {
   const bridgeEntryPath = process.argv[1];
   if (!bridgeEntryPath) {
     throw new Error('cannot determine bridge entry path (process.argv[1] is empty)');
@@ -65,11 +75,11 @@ async function writeLauncherCmd(profile: string, runArgs: string[] = ['run']): P
     envPath: process.env.PATH ?? '',
     profile,
     runArgs,
-    channelHome: paths.rootDir,
+    channelHome: rootDir,
   });
-  const cmdPath = windowsLauncherCmdPath(profile);
+  const cmdPath = windowsLauncherCmdPath(profile, rootDir);
   await mkdir(dirname(cmdPath), { recursive: true });
-  await mkdir(daemonLogDir(profile), { recursive: true });
+  await mkdir(daemonLogDir(profile, rootDir), { recursive: true });
   await writeFile(cmdPath, content, 'utf8');
 }
 
@@ -99,8 +109,9 @@ function runSchtasks(args: string[]): SchtasksResult {
 export async function installTask(
   profile: string,
   runArgs: string[] = ['run'],
+  rootDir = paths.rootDir,
 ): Promise<SchtasksResult> {
-  await writeLauncherCmd(profile, runArgs);
+  await writeLauncherCmd(profile, runArgs, rootDir);
   return runSchtasks([
     '/Create',
     '/F',
@@ -111,7 +122,7 @@ export async function installTask(
     '/TN',
     windowsTaskName(profile),
     '/TR',
-    `"${windowsLauncherCmdPath(profile)}"`,
+    `"${windowsLauncherCmdPath(profile, rootDir)}"`,
   ]);
 }
 
@@ -189,11 +200,24 @@ export async function waitUntilStopped(profile: string, timeoutMs = 5000): Promi
   return false;
 }
 
-export async function deleteTask(profile: string): Promise<SchtasksResult> {
+export async function deleteTask(profile: string, rootDir = paths.rootDir): Promise<SchtasksResult> {
   const r = runSchtasks(['/Delete', '/F', '/TN', windowsTaskName(profile)]);
   // Remove the launcher script too; best-effort.
-  if (existsSync(windowsLauncherCmdPath(profile))) {
-    await rm(windowsLauncherCmdPath(profile), { force: true });
+  if (existsSync(windowsLauncherCmdPath(profile, rootDir))) {
+    await rm(windowsLauncherCmdPath(profile, rootDir), { force: true });
   }
   return r;
+}
+
+export async function matchesProfile(profile: string, rootDir: string): Promise<boolean> {
+  const launcher = windowsLauncherCmdPath(profile, rootDir);
+  const task = spawnSync('schtasks', ['/Query', '/TN', windowsTaskName(profile), '/XML']);
+  if (task.status !== 0 || !task.stdout) return false;
+  const output = task.stdout.toString(task.stdout[0] === 0xff || task.stdout[1] === 0 ? 'utf16le' : 'utf8');
+  const command = output.match(/<Command>(.*?)<\/Command>/i)?.[1];
+  const encoded = launcher.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (command !== encoded && command !== `"${encoded}"` && command !== `&quot;${encoded}&quot;`) return false;
+  const lines = (await readFile(launcher, 'utf8')).split(/\r?\n/);
+  return lines.includes(`set "LARK_CHANNEL_HOME=${batchValue(rootDir)}"`) &&
+    lines.some((line) => line.includes(` run --profile ${batchArg(profile)} >> `));
 }

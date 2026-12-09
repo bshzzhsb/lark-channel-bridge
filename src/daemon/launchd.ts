@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { userInfo } from 'node:os';
 import { dirname } from 'node:path';
 
@@ -12,6 +12,8 @@ import {
   daemonStdoutPath,
   launchAgentLabel,
   launchAgentPlistPath,
+  SERVICE_ID_ENV,
+  serviceProfileId,
 } from './paths';
 
 export interface PlistInputs {
@@ -23,23 +25,23 @@ export interface PlistInputs {
    * tools (lark-cli, claude) can be resolved by name. launchd defaults
    * to a very minimal PATH otherwise. */
   envPath: string;
-  /** Service id (profile name, or the reserved supervisor id) — drives the
-   * label and log paths. */
+  /** Profile name used to derive the label and log paths. */
   profile: string;
-  /** CLI args after the entry path, e.g. `['run', '--profile', 'claude']` or
-   * `['run', '--web-ui']`. */
+  /** CLI args after the entry path, e.g. `['run', '--profile', 'claude']`. */
   runArgs: string[];
   /** Root directory for config/profile state. */
   channelHome: string;
 }
 
+function escape(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 export function buildPlist(inputs: PlistInputs): string {
-  const escape = (s: string): string =>
-    s
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
   const argStrings = inputs.runArgs.map((a) => `        <string>${escape(a)}</string>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -58,22 +60,24 @@ ${argStrings}
     <key>KeepAlive</key>
     <true/>
     <key>StandardOutPath</key>
-    <string>${escape(daemonStdoutPath(inputs.profile))}</string>
+    <string>${escape(daemonStdoutPath(inputs.profile, inputs.channelHome))}</string>
     <key>StandardErrorPath</key>
-    <string>${escape(daemonStderrPath(inputs.profile))}</string>
+    <string>${escape(daemonStderrPath(inputs.profile, inputs.channelHome))}</string>
     <key>EnvironmentVariables</key>
     <dict>
         <key>PATH</key>
         <string>${escape(inputs.envPath)}</string>
         <key>LARK_CHANNEL_HOME</key>
         <string>${escape(inputs.channelHome)}</string>
+        <key>${SERVICE_ID_ENV}</key>
+        <string>${serviceProfileId(inputs.profile)}</string>
     </dict>
 </dict>
 </plist>
 `;
 }
 
-export async function writePlist(profile: string, runArgs: string[] = ['run']): Promise<void> {
+export async function writePlist(profile: string, runArgs: string[] = ['run'], rootDir = paths.rootDir): Promise<void> {
   const bridgeEntryPath = process.argv[1];
   if (!bridgeEntryPath) {
     throw new Error('cannot determine bridge entry path (process.argv[1] is empty)');
@@ -84,11 +88,11 @@ export async function writePlist(profile: string, runArgs: string[] = ['run']): 
     envPath: process.env.PATH ?? '',
     profile,
     runArgs,
-    channelHome: paths.rootDir,
+    channelHome: rootDir,
   });
   const plistPath = launchAgentPlistPath(profile);
   await mkdir(dirname(plistPath), { recursive: true });
-  await mkdir(daemonLogDir(profile), { recursive: true });
+  await mkdir(daemonLogDir(profile, rootDir), { recursive: true });
   await writeFile(plistPath, content, 'utf8');
 }
 
@@ -187,4 +191,14 @@ export function describeService(profile: string): string {
 
 export async function deletePlist(profile: string): Promise<void> {
   await rm(launchAgentPlistPath(profile), { force: true });
+}
+
+/** Compare the profile and state root pinned into a generated LaunchAgent. */
+export async function matchesProfile(profile: string, rootDir: string): Promise<boolean> {
+  const text = await readFile(launchAgentPlistPath(profile), 'utf8');
+  const args = text.match(/<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/)?.[1];
+  const command = [...(args?.matchAll(/<string>(.*?)<\/string>/g) ?? [])].map((m) => m[1]);
+  const root = text.match(/<key>LARK_CHANNEL_HOME<\/key>\s*<string>(.*?)<\/string>/)?.[1];
+  return root === escape(rootDir) && command.length === 5 &&
+    command[2] === 'run' && command[3] === '--profile' && command[4] === escape(profile);
 }

@@ -57,7 +57,7 @@ export function ProfilesView({ onOpen }: { onOpen: (profile: string) => void }) 
       await apiPost("/api/profiles/stop", { profile: stopTarget });
       toast.success(`已停止 ${stopTarget}`);
       setStopTarget(null);
-      setTimeout(load, 500);
+      await load();
     } catch (e) {
       toast.error(String((e as Error).message ?? e));
     } finally {
@@ -133,8 +133,7 @@ export function ProfilesView({ onOpen }: { onOpen: (profile: string) => void }) 
           <DialogHeader>
             <DialogTitle>停止 {stopTarget}？</DialogTitle>
             <DialogDescription>
-              将停止该 profile 正在运行的 bot。若它是后台服务，会一并禁用自动重启（不会被 KeepAlive 拉起）；
-              下次可用 <code>lark-channel-bridge start</code> 重新启动。
+              将停止该 profile 的 bot。后台服务也会关闭开机自启，下次可直接在这里启动。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

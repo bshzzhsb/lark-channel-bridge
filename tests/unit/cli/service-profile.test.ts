@@ -53,7 +53,6 @@ vi.mock('@/config/paths', () => ({
 vi.mock('@/daemon/paths', () => ({
   daemonStdoutPath: (profile: string) => `/tmp/lark-channel-home/profiles/${profile}/logs/daemon/stdout.log`,
   daemonStderrPath: (profile: string) => `/tmp/lark-channel-home/profiles/${profile}/logs/daemon/stderr.log`,
-  SUPERVISOR_SERVICE_ID: 'supervisor',
 }));
 
 vi.mock('@/cli/preflight', () => ({
@@ -151,7 +150,7 @@ describe('profile-aware service commands', () => {
       profile: 'codex-dev',
       allowBootstrap: false,
     });
-    expect(mocks.materializeEnvSecretForService).toHaveBeenCalledWith({ profile: 'codex-dev' });
+    expect(mocks.materializeEnvSecretForService).toHaveBeenCalledWith({ profile: 'codex-dev', config: '/tmp/lark-channel-home/config.json' });
     expect(mocks.preFlightChecks).toHaveBeenCalledWith({
       skipCheckLarkCli: true,
       bridgeConfig: expect.objectContaining({
@@ -277,6 +276,7 @@ describe('profile-aware service commands', () => {
 
     expect(mocks.resolveProfileRuntime).toHaveBeenNthCalledWith(2, {
       profile: 'codex-dev',
+      config: '/tmp/lark-channel-home/config.json',
       allowBootstrap: false,
     });
     expect(mocks.preFlightChecks).toHaveBeenCalledWith(expect.objectContaining({
@@ -420,6 +420,7 @@ describe('profile-aware service commands', () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     mocks.resolveProfileRuntime.mockResolvedValue({
       profile: 'claude',
+      configPath: '/tmp/lark-channel-home/config.json',
       appPaths: {
         profileLockFile: '/tmp/lark-channel-home/registry/locks/profile/claude.lock',
         appLockFile: (appId: string) => `/tmp/lark-channel-home/registry/locks/app/${appId}.lock`,
@@ -472,7 +473,7 @@ describe('profile-aware service commands', () => {
       allowBootstrap: false,
     });
     expect(mocks.getServiceAdapter).toHaveBeenCalledWith('claude', ['run', '--profile', 'claude']);
-    expect(mocks.materializeEnvSecretForService).toHaveBeenCalledWith({ profile: 'claude' });
+    expect(mocks.materializeEnvSecretForService).toHaveBeenCalledWith({ profile: 'claude', config: '/tmp/lark-channel-home/config.json' });
     expect(mocks.adapter.install).toHaveBeenCalled();
     expect(mocks.adapter.start).toHaveBeenCalled();
   });
@@ -491,7 +492,7 @@ describe('profile-aware service commands', () => {
     await expect(runServiceStatus()).rejects.toThrow('active profile is required');
   });
 
-  it('falls back to the supervisor service when the active profile has no service of its own', async () => {
+  it('leaves the previous console service alone when the active profile has no service', async () => {
     const lines: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((line: string) => {
       lines.push(line);
@@ -508,11 +509,10 @@ describe('profile-aware service commands', () => {
 
     await runServiceStop();
 
-    // Must act on the supervisor service, not silently no-op on a
-    // per-profile service that was never installed.
-    expect(supervisor.stopAndDisableAutostart).toHaveBeenCalled();
-    expect(lines.join('\n')).toContain('已指向控制面 supervisor 服务');
-    expect(lines).toContain('✓ 控制面 supervisor 已停止运行');
+    expect(supervisor.stopAndDisableAutostart).not.toHaveBeenCalled();
+    expect(mocks.getServiceAdapter).toHaveBeenCalledOnce();
+    expect(mocks.getServiceAdapter).toHaveBeenCalledWith('codex-dev', undefined);
+    expect(lines).toContain('bot 还没在后台运行过,无需停止。');
   });
 
   it('turns off autostart when stopping a registered-but-not-running service', async () => {

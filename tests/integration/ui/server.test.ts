@@ -5,6 +5,8 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { Controls } from '@/commands';
+import { resolveAppPaths } from '@/config/app-paths';
 import { createDefaultProfileConfig } from '@/config/profile-schema';
 import {
   createRootConfig,
@@ -13,8 +15,14 @@ import {
   saveRootConfig,
   writeActiveProfile,
 } from '@/config/profile-store';
+import { getServiceAdapter, matchesProfileService } from '@/daemon/service-adapter';
+import { withProfileAndAppLocks } from '@/runtime/locks';
+import { isAlive, register, unregister, updateEntry } from '@/runtime/registry';
+import { ProfileProcesses } from '@/ui/profile-processes';
+import { startProfileServer } from '@/ui/profile-server';
 import { startUiServer } from '@/ui/server';
-import type { UiServerHandle, UiSupervisor } from '@/ui/types';
+import { readUiSidecar } from '@/ui/sidecar';
+import type { UiServerHandle } from '@/ui/types';
 import { validateAppCredentials } from '@/utils/feishu-auth';
 
 vi.mock('@larksuite/channel', async (importOriginal) => ({
@@ -23,6 +31,16 @@ vi.mock('@larksuite/channel', async (importOriginal) => ({
 }));
 vi.mock('@/utils/feishu-auth', () => ({ validateAppCredentials: vi.fn() }));
 
+vi.mock('@/daemon/service-adapter', () => ({
+  getServiceAdapter: vi.fn(),
+  matchesProfileService: vi.fn(),
+}));
+vi.mock('@/daemon/prepare-profile', () => ({ prepareProfileService: vi.fn() }));
+vi.mock('@/runtime/registry', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/runtime/registry')>(),
+  isAlive: vi.fn(() => true),
+}));
+
 const app = { id: 'cli_test', secret: '${APP_SECRET}', tenant: 'feishu' as const };
 
 const roots: string[] = [];
@@ -30,47 +48,45 @@ let handle: UiServerHandle;
 let rootDir: string;
 let configPath: string;
 let base: string;
-// profile -> controls (a MutableProfileState/Controls-ish object)
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-let online: Map<string, any>;
+let online: Map<string, Controls>;
+let workers: Map<string, { stop(): Promise<void>; server: UiServerHandle }>;
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function makeControls(profile: string): Promise<any> {
+async function startWorker(profile: string) {
+  const paths = resolveAppPaths({ rootDir, profile });
   const root = (await loadRootConfig(configPath))!;
-  return {
-    configPath,
-    profile,
-    cfg: runtimeProfileConfig(root, profile),
-    profileConfig: root.profiles[profile]!,
-    ownerRefreshState: 'unknown',
-    processId: 'test',
-    refreshOwner: async () => {},
-    restart: async () => {},
-  };
-}
-
-function stubSupervisor(): UiSupervisor {
-  return {
-    isOnline: (p) => online.has(p),
-    controlsFor: (p) => online.get(p),
-    channelFor: () => undefined,
-    list: () =>
-      [...online.keys()].map((p) => ({
-        profile: p,
-        agentKind: 'claude' as const,
-        online: true,
-        pid: process.pid,
-        startedAt: new Date().toISOString(),
-        botName: `bot-${p}`,
-      })),
-    startProfile: async (p) => {
-      online.set(p, await makeControls(p));
-    },
-    stopProfile: async (p) => {
-      online.delete(p);
-    },
-    restartProfile: async () => {},
-  };
+  const cfg = runtimeProfileConfig(root, profile);
+  const profileConfig = root.profiles[profile]!;
+  const appId = cfg.accounts.app.id;
+  let started!: (server: UiServerHandle) => void;
+  let stop!: () => void;
+  const ready = new Promise<UiServerHandle>((resolve) => { started = resolve; });
+  const running = new Promise<void>((resolve) => { stop = resolve; });
+  const task = withProfileAndAppLocks(paths, appId, profileConfig.agentKind, async () => {
+    const entry = await register({
+      appId,
+      tenant: cfg.accounts.app.tenant,
+      profileName: profile,
+      agentKind: profileConfig.agentKind,
+      configPath,
+      version: 'worker',
+      registryFile: paths.userRegistryFile,
+    });
+    const controls = {
+      configPath, profile, cfg, profileConfig,
+      ownerRefreshState: 'unknown', processId: entry.id,
+      refreshOwner: async () => {}, restart: async () => {}, exit: async () => {},
+    } satisfies Controls;
+    online.set(profile, controls);
+    await updateEntry(entry.id, { botName: `bot-${profile}` }, paths.userRegistryFile);
+    const server = await startProfileServer(paths, controls, () => online.get(profile), () => undefined, stop);
+    started(server);
+    await running;
+    await server.close();
+    online.delete(profile);
+    await unregister(entry.id, paths.userRegistryFile);
+  });
+  const server = await Promise.race([ready, task.then(() => { throw new Error('worker exited before starting'); })]);
+  workers.set(profile, { server, stop: () => { stop(); return task; } });
 }
 
 function get(path: string, token?: string, headers: Record<string, string> = {}) {
@@ -104,19 +120,46 @@ beforeEach(async () => {
   await saveRootConfig(rc, configPath);
   await writeActiveProfile(rootDir, 'claude');
 
+  vi.resetAllMocks();
+  vi.mocked(isAlive).mockReturnValue(true);
   online = new Map();
-  online.set('claude', await makeControls('claude')); // claude online, work offline
+  workers = new Map();
+  await startWorker('claude');
 
-  handle = await startUiServer({ supervisor: stubSupervisor(), version: 'test', rootDir });
+  handle = await startUiServer({ version: 'test', rootDir, processes: new ProfileProcesses(rootDir, 500) });
   base = `http://127.0.0.1:${handle.port}`;
 });
 
 afterEach(async () => {
-  await handle.close();
+  await handle?.close();
+  await Promise.all([...workers.values()].map(({ stop }) => stop()));
   await Promise.all(roots.splice(0).map((r) => rm(r, { recursive: true, force: true })));
 });
 
-describe('ui server (supervisor-backed)', () => {
+function stubService(installed: boolean, running = false) {
+  const ok = () => ({ ok: true, stderr: '' });
+  const adapter = {
+    platformName: 'Test service manager',
+    fileExists: vi.fn(() => installed),
+    isRunning: vi.fn(() => running),
+    servicePath: () => 'test-service',
+    install: vi.fn(async () => {}),
+    start: vi.fn<() => ReturnType<typeof ok> | Promise<ReturnType<typeof ok>>>(ok),
+    stop: vi.fn(ok),
+    stopAndDisableAutostart: vi.fn<() => ReturnType<typeof ok> | Promise<ReturnType<typeof ok>>>(ok),
+    disableAutostart: vi.fn(ok),
+    restart: vi.fn(ok),
+    waitUntilStopped: vi.fn(async () => true),
+    deleteFile: vi.fn(async () => {}),
+    describeStatus: () => '',
+    parseStatus: () => ({ pid: String(process.pid) }),
+  };
+  vi.mocked(getServiceAdapter).mockReturnValue(adapter);
+  vi.mocked(matchesProfileService).mockResolvedValue(true);
+  return adapter;
+}
+
+describe('standalone UI server', () => {
   it('rejects API calls without the token', async () => {
     expect((await get('/api/status')).status).toBe(401);
     expect((await get('/api/config', 'wrong-token-value')).status).toBe(401);
@@ -163,7 +206,7 @@ describe('ui server (supervisor-backed)', () => {
     expect(view.live).toBe(true);
     expect(view.dmReplyPlacement).toBe('thread');
     expect(view.groupReplyPlacement).toBe('conversation');
-    expect(online.get('claude').profileConfig.mode).toBe('team'); // in-memory controls updated
+    expect(online.get('claude')?.profileConfig.mode).toBe('team'); // in-memory controls updated
 
     const saved = JSON.parse(await readFile(configPath, 'utf8'));
     expect(saved.profiles.claude.mode).toBe('team');
@@ -200,7 +243,7 @@ describe('ui server (supervisor-backed)', () => {
       await post('/api/access', handle.token, { action: 'set-mention', kind: 'chat', id: 'oc_grp', requireMention: false }),
     );
     expect(set.chatRequireMention).toEqual({ oc_grp: false });
-    expect(online.get('claude').profileConfig.access.chatRequireMention).toEqual({ oc_grp: false });
+    expect(online.get('claude')?.profileConfig.access.chatRequireMention).toEqual({ oc_grp: false });
 
     // Clear it (follow global) with null.
     const cleared = await json(
@@ -217,23 +260,85 @@ describe('ui server (supervisor-backed)', () => {
     expect(afterRemove.chatRequireMention).toEqual({});
   });
 
-  it('lists profiles with online flag from the supervisor', async () => {
+  it('lists profiles with online flag from the process registry', async () => {
     const { profiles } = await json(await get('/api/profiles', handle.token));
     const byName = Object.fromEntries(profiles.map((p: { name: string }) => [p.name, p]));
     expect(byName.claude.running).toBe(true);
     expect(byName.work.running).toBe(false);
   });
 
-  it('lists online channels from the supervisor', async () => {
+  it('lists online channels from the process registry', async () => {
     const { bots } = await json(await get('/api/bots', handle.token));
     expect(bots.map((b: { profileName: string }) => b.profileName)).toEqual(['claude']);
   });
 
-  it('starts and stops a profile via the supervisor', async () => {
+  it.each([false, true])('starts an OS service and installs it only if needed (registered=%s)', async (installed) => {
+    const adapter = stubService(installed);
+    vi.mocked(adapter.start).mockImplementation(async () => {
+      await startWorker('work');
+      return { ok: true, stderr: '' };
+    });
     expect((await post('/api/profiles/start', handle.token, { profile: 'work' })).status).toBe(200);
-    expect(online.has('work')).toBe(true);
+    expect(adapter.install).toHaveBeenCalledTimes(installed ? 0 : 1);
+    expect(adapter.start).toHaveBeenCalledOnce();
+    expect(await json(await get('/api/status', handle.token))).toMatchObject({ online: 2 });
+  });
+
+  it('stops an owned service through its adapter and disables autostart', async () => {
+    const adapter = stubService(true, true);
+    vi.mocked(adapter.stopAndDisableAutostart).mockImplementation(async () => {
+      await workers.get('claude')!.stop();
+      vi.mocked(isAlive).mockReturnValue(false);
+      return { ok: true, stderr: '' };
+    });
+    expect((await post('/api/profiles/stop', handle.token, { profile: 'claude' })).status).toBe(200);
+    expect(adapter.stopAndDisableAutostart).toHaveBeenCalledOnce();
+    expect(online.has('claude')).toBe(false);
+  });
+
+  it('stops a foreground worker without affecting another profile', async () => {
+    await startWorker('work');
+    // The fixture hosts both workers inside the test process.
+    vi.mocked(isAlive).mockReturnValue(false);
     expect((await post('/api/profiles/stop', handle.token, { profile: 'claude' })).status).toBe(200);
     expect(online.has('claude')).toBe(false);
+    expect(online.has('work')).toBe(true);
+    expect(await json(await get('/api/status', handle.token))).toMatchObject({ online: 1 });
+  });
+
+  it('leaves a same-name service in another config root untouched', async () => {
+    const adapter = stubService(true);
+    vi.mocked(matchesProfileService).mockResolvedValue(false);
+    expect((await post('/api/profiles/start', handle.token, { profile: 'work' })).status).toBe(409);
+    expect(adapter.install).not.toHaveBeenCalled();
+    expect(adapter.start).not.toHaveBeenCalled();
+  });
+
+  it('reports service errors without claiming the profile is online', async () => {
+    const adapter = stubService(false);
+    vi.mocked(adapter.start).mockReturnValue({ ok: false, stderr: 'service failed' });
+    const response = await post('/api/profiles/start', handle.token, { profile: 'work' });
+    expect(response.status).toBe(502);
+    expect(await json(response)).toEqual({ error: 'service failed' });
+    expect(online.has('work')).toBe(false);
+  });
+
+  it('keeps an online profile visible when its management endpoint disappears', async () => {
+    await rm(resolveAppPaths({ rootDir, profile: 'claude' }).uiFile);
+    expect(await json(await get('/api/status', handle.token))).toMatchObject({ online: 1 });
+    const response = await post('/api/config?profile=claude', handle.token, { maxConcurrentRuns: 17 });
+    expect(response.status).toBe(503);
+    expect((await loadRootConfig(configPath))?.profiles.claude?.preferences.maxConcurrentRuns).not.toBe(17);
+  });
+
+  it('rejects another profile or instance at the private endpoint', async () => {
+    const sidecar = (await readUiSidecar(resolveAppPaths({ rootDir, profile: 'claude' }).uiFile))!;
+    const target = `http://127.0.0.1:${sidecar.port}/api/config`;
+    const headers = { 'x-ui-token': sidecar.token, 'x-ui-instance': sidecar.instance };
+    expect((await fetch(`${target}?profile=work`, { headers })).status).toBe(404);
+    expect((await fetch(`${target}?profile=claude`, {
+      headers: { ...headers, 'x-ui-instance': 'stale' },
+    })).status).toBe(409);
   });
 
   it('returns 404 for an unknown QR registration session', async () => {

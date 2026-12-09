@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+
 import type { AgentAdapter } from '@/agent/types';
 import { type BridgeChannel,startChannel as realStartChannel } from '@/bot/channel/index';
 import { preFlightChecks } from '@/cli/preflight';
@@ -43,6 +45,7 @@ export interface SupervisorOptions {
   startChannelFn?: StartChannelFn;
   /** Run lark-cli preflight per profile (default true; tests pass false). */
   runPreflight?: boolean;
+  onProfileExit?: (profile: string) => void;
 }
 
 export interface ManagedStatus {
@@ -97,17 +100,17 @@ class ManagedProfile {
     // this.locks and gets released by the catch — otherwise it would leak and
     // a retry in the same process would fail to re-lock.
     this.locks = [];
-    this.locks.push(await acquireProfileRuntimeLock(this.appPaths, this.profileConfig.agentKind));
-    this.locks.push(
-      await acquireAppRuntimeLock(this.appPaths, this.appId, this.profileConfig.agentKind),
-    );
     try {
+      this.locks.push(await acquireProfileRuntimeLock(this.appPaths, this.profileConfig.agentKind));
+      this.locks.push(
+        await acquireAppRuntimeLock(this.appPaths, this.appId, this.profileConfig.agentKind),
+      );
       this.entry = await register({
         appId: this.appId,
         tenant: this.cfg.accounts.app.tenant,
         profileName: this.appPaths.profile,
         agentKind: this.profileConfig.agentKind,
-        configPath: this.configPath,
+        configPath: resolve(this.configPath),
         version: pkg.version,
         registryFile: this.appPaths.userRegistryFile,
       });
@@ -246,7 +249,7 @@ class ManagedProfile {
         {
           appId: next.accounts.app.id,
           tenant: next.accounts.app.tenant,
-          configPath: this.configPath,
+          configPath: resolve(this.configPath),
           botName: nextBridge.channel.botIdentity?.name,
         },
         this.appPaths.userRegistryFile,
@@ -356,7 +359,7 @@ export class Supervisor {
       sessionCatalog,
       workspaces,
       this.startChannelFn,
-      (p) => void this.stopProfile(p).catch(() => undefined),
+      this.opts.onProfileExit ?? ((p) => void this.stopProfile(p).catch(() => undefined)),
     );
     await managed.bringUp(new Date().toISOString());
     this.managed.set(appPaths.profile, managed);
