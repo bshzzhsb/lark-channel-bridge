@@ -31,6 +31,12 @@ export interface ProfileInfo {
   running: boolean;
 }
 
+export type ProfileRestartResult = { profile: string } & (
+  | { status: "restarted" }
+  | { status: "skipped"; message: string }
+  | { status: "failed"; message: string }
+);
+
 export interface ConfigView {
   profile: string;
   agentKind: AgentKind;

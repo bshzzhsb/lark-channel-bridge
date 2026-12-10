@@ -2,14 +2,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ServiceAdapter } from '@/daemon/service-adapter';
 import type { ProcessEntry } from '@/runtime/registry';
+import { ProfileProcesses } from '@/ui/profile-processes';
 
 const mocks = vi.hoisted(() => ({
   adapter: undefined as unknown as ServiceAdapter,
   getServiceAdapter: vi.fn(),
+  matchesProfileService: vi.fn(),
   preFlightChecks: vi.fn(),
   materializeEnvSecretForService: vi.fn(),
   resolveProfileRuntime: vi.fn(),
   readAndPrune: vi.fn(),
+  readLiveEntries: vi.fn(),
   checkRuntimeLock: vi.fn(),
   stopProcessEntry: vi.fn(),
   readActiveProfile: vi.fn(),
@@ -18,6 +21,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/daemon/service-adapter', () => ({
   getServiceAdapter: mocks.getServiceAdapter,
+  matchesProfileService: mocks.matchesProfileService,
 }));
 
 vi.mock('@/runtime/profile-runtime', () => ({
@@ -27,6 +31,7 @@ vi.mock('@/runtime/profile-runtime', () => ({
 
 vi.mock('@/runtime/registry', () => ({
   readAndPrune: mocks.readAndPrune,
+  readLiveEntries: mocks.readLiveEntries,
 }));
 
 vi.mock('@/runtime/locks', () => ({
@@ -59,7 +64,7 @@ vi.mock('@/cli/preflight', () => ({
   preFlightChecks: mocks.preFlightChecks,
 }));
 
-const { runServiceStart, runServiceStatus, runServiceStop, runServiceUnregister } = await import('@/cli/commands/service');
+const { runServiceRestartAll, runServiceStart, runServiceStatus, runServiceStop, runServiceUnregister } = await import('@/cli/commands/service');
 
 describe('profile-aware service commands', () => {
   beforeEach(() => {
@@ -81,6 +86,8 @@ describe('profile-aware service commands', () => {
       parseStatus: vi.fn(() => ({})),
     };
     mocks.getServiceAdapter.mockReturnValue(mocks.adapter);
+    mocks.matchesProfileService.mockResolvedValue(true);
+    mocks.readLiveEntries.mockResolvedValue([]);
     mocks.materializeEnvSecretForService.mockResolvedValue(false);
     mocks.stopProcessEntry.mockResolvedValue('terminated');
     mocks.resolveProfileRuntime.mockResolvedValue({
@@ -490,6 +497,77 @@ describe('profile-aware service commands', () => {
     mocks.readActiveProfile.mockResolvedValue(undefined);
     mocks.loadRootConfig.mockResolvedValue(undefined);
     await expect(runServiceStatus()).rejects.toThrow('active profile is required');
+  });
+
+  it('restarts only running services in the current config root and reports partial failure', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const rootDir = '/tmp/lark-channel-home';
+    const profiles = { alpha: {}, foreign: {}, foreground: {}, offline: {}, rejected: {}, work: {} };
+    mocks.loadRootConfig.mockResolvedValue({ profiles });
+    mocks.matchesProfileService.mockImplementation(async (profile: string) => profile !== 'foreign');
+
+    const adapters = new Map(Object.keys(profiles).map((profile) => [profile, {
+      ...mocks.adapter,
+      fileExists: vi.fn(() => profile !== 'foreground'),
+      isRunning: vi.fn(() => profile !== 'offline'),
+      parseStatus: vi.fn(() => ({ pid: '101' })),
+      restart: vi.fn(mocks.adapter.restart),
+    }]));
+    mocks.getServiceAdapter.mockImplementation((profile: string) => adapters.get(profile));
+    const entry = (profileName: string, pid: number) => processEntry({
+      id: `${profileName}-${pid}`, pid, profileName, configPath: `${rootDir}/config.json`, botName: profileName,
+    });
+    const entries = new Map(['alpha', 'foreground', 'work'].map((profile) => [profile, entry(profile, 101)]));
+    mocks.readLiveEntries.mockImplementation(async () => [...entries.values()]);
+
+    for (const profile of ['alpha', 'work']) {
+      const adapter = adapters.get(profile)!;
+      adapter.restart.mockImplementation(() => {
+        mocks.readLiveEntries.mockResolvedValueOnce([...entries.values()]);
+        entries.set(profile, entry(profile, 202));
+        adapter.parseStatus.mockReturnValue({ pid: '202' });
+        return { ok: true, stderr: '' };
+      });
+    }
+    adapters.get('rejected')!.restart.mockReturnValue({ ok: false, stderr: 'OS rejected restart' });
+
+    await expect(runServiceRestartAll()).resolves.toBe(1);
+    expect(mocks.readActiveProfile).not.toHaveBeenCalled();
+    expect(mocks.getServiceAdapter).toHaveBeenCalledWith('work', undefined, rootDir);
+    for (const profile of ['alpha', 'rejected', 'work']) {
+      expect(adapters.get(profile)?.restart).toHaveBeenCalledOnce();
+    }
+    for (const profile of ['foreign', 'foreground', 'offline']) {
+      expect(adapters.get(profile)?.restart).not.toHaveBeenCalled();
+    }
+    expect(mocks.adapter.start).not.toHaveBeenCalled();
+    expect(mocks.adapter.stopAndDisableAutostart).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith('已重启 2 个 profile，跳过 2 个，失败 2 个');
+    expect(error).toHaveBeenCalledWith('✗ rejected 重启失败：OS rejected restart');
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('foreign'));
+  });
+
+  it('does not report an unchanged bot process as restarted', async () => {
+    vi.mocked(mocks.adapter.isRunning).mockReturnValue(true);
+    vi.mocked(mocks.adapter.parseStatus).mockReturnValue({ pid: '101' });
+    mocks.readLiveEntries.mockResolvedValue([processEntry({
+      pid: 101, profileName: 'codex-dev', configPath: '/tmp/lark-channel-home/config.json', botName: 'Codex',
+    })]);
+    const processes = new ProfileProcesses('/tmp/lark-channel-home', 0);
+
+    await expect(processes.restartAll()).resolves.toEqual([
+      { profile: 'codex-dev', status: 'failed', message: expect.stringContaining('未在规定时间内连接飞书') },
+    ]);
+    expect(mocks.adapter.restart).toHaveBeenCalledOnce();
+  });
+
+  it('treats an empty batch as a successful no-op', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    mocks.loadRootConfig.mockResolvedValue(undefined);
+
+    await expect(runServiceRestartAll()).resolves.toBe(0);
+    expect(mocks.getServiceAdapter).not.toHaveBeenCalled();
   });
 
   it('leaves the previous console service alone when the active profile has no service', async () => {

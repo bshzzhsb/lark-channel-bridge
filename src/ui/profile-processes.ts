@@ -15,8 +15,15 @@ import { HttpError } from './http';
 import { INTERNAL_ROUTES } from './internal-routes';
 import { callLocal, readUiSidecar, type UiSidecar } from './sidecar';
 
+export type ProfileRestartResult = { profile: string } & (
+  | { status: 'restarted' }
+  | { status: 'skipped'; message: string }
+  | { status: 'failed'; message: string }
+);
+
 export class ProfileProcesses {
-  private readonly operations = new Map<string, Promise<void>>();
+  private readonly operations = new Map<string, Promise<unknown>>();
+  private restartBatch?: Promise<ProfileRestartResult[]>;
 
   constructor(private readonly rootDir?: string, private readonly timeoutMs = 30_000) {}
 
@@ -107,6 +114,11 @@ export class ProfileProcesses {
     });
   }
 
+  restartAll(): Promise<ProfileRestartResult[]> {
+    this.restartBatch ??= this.restartRunningServices().finally(() => { this.restartBatch = undefined; });
+    return this.restartBatch;
+  }
+
   async request(
     entry: ProcessEntry,
     path: string,
@@ -138,6 +150,50 @@ export class ProfileProcesses {
     } finally {
       await lock.release();
     }
+  }
+
+  private async restartRunningServices(): Promise<ProfileRestartResult[]> {
+    const paths = resolveAppPaths({ rootDir: this.rootDir });
+    const root = await loadRootConfig(paths.configFile);
+    const results: ProfileRestartResult[] = [];
+    for (const profile of Object.keys(root?.profiles ?? {}).sort((a, b) => a.localeCompare(b))) {
+      try {
+        const result = await this.serialize(profile, () => this.restartRunningService(profile));
+        results.push(result);
+      } catch (err) {
+        results.push({ profile, status: 'failed', message: err instanceof Error ? err.message : String(err) });
+      }
+    }
+    return results;
+  }
+
+  private async restartRunningService(profile: string): Promise<ProfileRestartResult> {
+    const { rootDir } = this.paths(profile);
+    const adapter = getServiceAdapter(profile, undefined, rootDir);
+    if (!adapter) throw new Error('当前系统不支持后台运行');
+    const skipped = { profile, status: 'skipped', message: '没有运行中的后台服务' } as const;
+    if (!adapter.fileExists() || !adapter.isRunning()) return skipped;
+
+    const before = await this.find(profile);
+    if (!await matchesProfileService(profile, rootDir)) {
+      throw new Error('无法确认后台服务归属，请检查同名服务的配置目录和启动命令');
+    }
+
+    // On macOS isRunning() checks whether the job is loaded. A loaded job may have no process.
+    const pid = Number(adapter.parseStatus(adapter.describeStatus()).pid ?? 0);
+    if (process.platform === 'darwin' ? pid <= 0 : !adapter.isRunning()) return skipped;
+
+    const result = await adapter.restart();
+    if (!result.ok) throw new Error(result.stderr.trim() || `${adapter.platformName} 重启失败`);
+
+    const ready = await this.waitFor(async () => {
+      const entry = await this.find(profile);
+      if (!entry?.botName || entry.id === before?.id || entry.pid === pid) return false;
+      const servicePid = Number(adapter.parseStatus(adapter.describeStatus()).pid);
+      return servicePid === entry.pid || (await this.endpoint(entry))?.serviceId === serviceProfileId(profile);
+    });
+    if (!ready) throw new Error(`新进程未在规定时间内连接飞书，请查看 ${adapter.platformName} 日志`);
+    return { profile, status: 'restarted' };
   }
 
   private async endpoint(entry: ProcessEntry): Promise<UiSidecar | undefined> {
@@ -172,12 +228,12 @@ export class ProfileProcesses {
     return false;
   }
 
-  private async serialize(profile: string, action: () => Promise<void>): Promise<void> {
+  private async serialize<T>(profile: string, action: () => Promise<T>): Promise<T> {
     const previous = this.operations.get(profile);
     const operation = previous ? previous.catch(() => undefined).then(action) : action();
     this.operations.set(profile, operation);
     try {
-      await operation;
+      return await operation;
     } finally {
       if (this.operations.get(profile) === operation) this.operations.delete(profile);
     }

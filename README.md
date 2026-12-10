@@ -80,6 +80,7 @@ Service commands install a per-profile service:
 lark-channel-bridge start [--profile <name>]
 lark-channel-bridge stop [--profile <name>]
 lark-channel-bridge restart [--profile <name>]
+lark-channel-bridge restart --all
 lark-channel-bridge status [--profile <name>]
 lark-channel-bridge unregister [--profile <name>]
 ```
@@ -110,6 +111,8 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
+Use `lark-channel-bridge restart --all` to restart every running OS-managed profile in the current `LARK_CHANNEL_HOME`. It skips stopped services and foreground `run` instances, reports each result, and exits with code `1` if any restart fails.
+
 ### Local web console
 
 ```bash
@@ -120,6 +123,8 @@ lark-channel-bridge web-ui stop  # Stop the console independently of the bots
 ```
 
 The console can start before any profiles exist. It manages profiles in the current `LARK_CHANNEL_HOME`, including bots launched with `run` or `start`. Settings for running bots apply immediately. Starting a profile from the console creates or reuses its OS service and enables autostart. Stopping a service-backed profile disables autostart. Bots keep running when the console closes.
+
+Use the restart-all button in the Profiles list to restart running background profiles and see the result.
 
 If you used `start --web-ui` on an older version, run `unregister --web-ui` with that version before upgrading. If you already upgraded, the current CLI can remove the old `supervisor` service directly. If you have a profile named `supervisor`, first check that the registered service runs `run --web-ui`.
 

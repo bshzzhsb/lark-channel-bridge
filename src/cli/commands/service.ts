@@ -10,6 +10,7 @@ import { getServiceAdapter, type ServiceAdapter, type ServiceResultLike } from '
 import { checkRuntimeLock, type RuntimeLockMeta } from '@/runtime/locks';
 import { type ProfileRuntime, resolveProfileRuntime } from '@/runtime/profile-runtime';
 import { type ProcessEntry, readAndPrune } from '@/runtime/registry';
+import { ProfileProcesses } from '@/ui/profile-processes';
 
 import { promptAndStopActiveBridgeMigrationConflict } from './migrate';
 import { stopProcessEntry, type StopProcessEntryResult } from './ps';
@@ -355,6 +356,27 @@ export async function runServiceRestart(opts: ServiceProfileOptions = {}): Promi
     return;
   }
   await reportConnectAfter('started', profile, adapter.start);
+}
+
+export async function runServiceRestartAll(): Promise<number> {
+  const results = await new ProfileProcesses(paths.rootDir).restartAll();
+  let restarted = 0;
+  let skipped = 0;
+  let failed = 0;
+  for (const result of results) {
+    if (result.status === 'restarted') {
+      restarted++;
+      console.log(`✓ ${result.profile} 已重启`);
+    } else if (result.status === 'skipped') {
+      skipped++;
+      console.log(`  ${result.profile} 已跳过：${result.message}`);
+    } else {
+      failed++;
+      console.error(`✗ ${result.profile} 重启失败：${result.message}`);
+    }
+  }
+  console.log(`已重启 ${restarted} 个 profile，跳过 ${skipped} 个，失败 ${failed} 个`);
+  return failed ? 1 : 0;
 }
 
 /** `bridge status` — report whether the daemon is running, with pid + log paths. */

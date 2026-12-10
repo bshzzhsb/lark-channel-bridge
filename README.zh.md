@@ -80,6 +80,7 @@ lark-channel-bridge stop
 lark-channel-bridge start [--profile <name>]
 lark-channel-bridge stop [--profile <name>]
 lark-channel-bridge restart [--profile <name>]
+lark-channel-bridge restart --all
 lark-channel-bridge status [--profile <name>]
 lark-channel-bridge unregister [--profile <name>]
 ```
@@ -110,6 +111,8 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
+执行 `lark-channel-bridge restart --all` 可重启当前 `LARK_CHANNEL_HOME` 下正在运行的后台服务。命令会跳过已停止的服务和前台 `run` 实例，并逐个报告结果。有重启失败项时，退出码为 `1`。
+
 ### 本地 Web 控制台
 
 ```bash
@@ -120,6 +123,8 @@ lark-channel-bridge web-ui stop  # 只停止控制台
 ```
 
 没有 profile 时也可以启动控制台，并通过页面创建第一个 profile。控制台管理当前 `LARK_CHANNEL_HOME` 下的 profile，普通 `run` 和后台 `start` 启动的 bot 都可见，在线修改即时生效。通过页面启动 profile 会创建或复用系统后台服务并启用开机自启，停止后台服务时会关闭自启。关闭控制台后 bot 继续运行。
+
+在 Profiles 列表点击「重启所有后台 Profile」可批量重启正在运行的后台服务，并查看结果。
 
 旧版用过 `start --web-ui` 的用户，可以在升级前用旧版本执行 `unregister --web-ui` 清理旧注册。如果已经升级，可以用新版直接清理旧 `supervisor` 服务。如果也有名为 `supervisor` 的 profile，先确认注册的服务执行的是 `run --web-ui` 再清理。
 

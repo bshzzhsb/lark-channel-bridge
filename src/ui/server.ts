@@ -68,6 +68,10 @@ async function route(
     sendJson(res, 200, { profiles: await listProfiles(await processes.list(), rootDir) });
     return;
   }
+  if (path === '/api/profiles/restart-all' && p) {
+    sendJson(res, 200, { results: await processes.restartAll() });
+    return;
+  }
   if ((path === '/api/profiles/start' || path === '/api/profiles/stop') && p) {
     const body = (await readJsonBody(req)) as { profile?: unknown };
     if (typeof body?.profile !== 'string' || !body.profile) throw new HttpError(400, 'profile is required');
