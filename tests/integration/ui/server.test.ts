@@ -314,6 +314,25 @@ describe('standalone UI server', () => {
     expect(adapter.start).not.toHaveBeenCalled();
   });
 
+  it('requires authorization for bulk restart and returns each profile result', async () => {
+    const inactive = stubService(true);
+    const running = stubService(true, true);
+    vi.mocked(getServiceAdapter).mockImplementation((profile) => profile === 'claude' ? inactive : running);
+    running.restart.mockReturnValue({ ok: false, stderr: 'restart rejected' });
+
+    expect((await post('/api/profiles/restart-all', 'invalid', {})).status).toBe(401);
+    expect(running.restart).not.toHaveBeenCalled();
+
+    const response = await post('/api/profiles/restart-all', handle.token, {});
+    expect(response.status).toBe(200);
+    expect(await json(response)).toEqual({ results: [
+      { profile: 'claude', status: 'skipped', message: '没有运行中的后台服务' },
+      { profile: 'work', status: 'failed', message: 'restart rejected' },
+    ] });
+    expect(inactive.restart).not.toHaveBeenCalled();
+    expect(running.restart).toHaveBeenCalledOnce();
+  });
+
   it('reports service errors without claiming the profile is online', async () => {
     const adapter = stubService(false);
     vi.mocked(adapter.start).mockReturnValue({ ok: false, stderr: 'service failed' });

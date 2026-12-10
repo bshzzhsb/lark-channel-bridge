@@ -1,4 +1,4 @@
-import { Command } from 'commander';
+import { Command, Option } from 'commander';
 
 import { formatAgentPreflightDiagnostic, getAgentPreflightDiagnostic } from '@/agent/preflight';
 
@@ -20,6 +20,7 @@ import {
 } from './commands/secrets';
 import {
   runServiceRestart,
+  runServiceRestartAll,
   runServiceStart,
   runServiceStatus,
   runServiceStop,
@@ -201,10 +202,15 @@ program
 
 program
   .command('restart')
-  .description('Restart the OS-managed daemon')
+  .description('Restart OS-managed daemons')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .action(async (opts: { profile?: string }) => {
-    await runServiceRestart(opts);
+  .addOption(new Option('--all', 'restart all running background profiles').conflicts('profile'))
+  .action(async (opts: { profile?: string; all?: boolean }) => {
+    if (opts.all) {
+      process.exitCode = await runServiceRestartAll();
+    } else {
+      await runServiceRestart(opts);
+    }
   });
 
 program

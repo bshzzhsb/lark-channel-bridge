@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/sonner";
 import { apiGet, apiPost } from "@/lib/api";
-import type { ProfileInfo } from "@/lib/types";
+import type { ProfileInfo, ProfileRestartResult } from "@/lib/types";
 
 import { OnboardWizard } from "./OnboardWizard";
 
@@ -24,6 +24,8 @@ export function ProfilesView({ onOpen }: { onOpen: (profile: string) => void }) 
   const [stopTarget, setStopTarget] = useState<string | null>(null);
   const [stopping, setStopping] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const [restartResults, setRestartResults] = useState<ProfileRestartResult[] | null>(null);
 
   const load = () =>
     apiGet<{ profiles: ProfileInfo[] }>("/api/profiles")
@@ -65,16 +67,55 @@ export function ProfilesView({ onOpen }: { onOpen: (profile: string) => void }) 
     }
   }
 
+  async function restartAll() {
+    setRestarting(true);
+    setRestartResults(null);
+    try {
+      const { results } = await apiPost<{ results: ProfileRestartResult[] }>("/api/profiles/restart-all", {});
+      setRestartResults(results);
+    } catch (err) {
+      toast.error(String((err as Error).message ?? err));
+    } finally {
+      await load();
+      setRestarting(false);
+    }
+  }
+
+  const failedRestarts = restartResults?.filter((result) => result.status === "failed") ?? [];
+  const restartedCount = restartResults?.filter((result) => result.status === "restarted").length ?? 0;
+
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold">Profiles</h1>
           <p className="text-sm text-muted-foreground">选择一个 profile 查看运行状态与配置</p>
         </div>
-        <Button onClick={() => setCreating(true)}>新建 Profile</Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={!profiles?.length || restarting || stopping || busy !== null}
+            title="仅重启正在运行的后台服务"
+            onClick={restartAll}
+          >
+            {restarting ? "正在重启后台 Profile…" : "重启所有后台 Profile"}
+          </Button>
+          <Button onClick={() => setCreating(true)}>新建 Profile</Button>
+        </div>
       </div>
       {error && <p className="text-destructive text-sm">加载失败：{error}</p>}
+      {restartResults && (
+        <div role="status" className="space-y-1 text-sm">
+          <p>
+            已重启 {restartedCount} 个 profile，跳过 {restartResults.length - restartedCount - failedRestarts.length} 个，失败 {failedRestarts.length} 个。
+          </p>
+          {failedRestarts.length > 0 && (
+            <ul className="text-destructive">
+              {failedRestarts.map((result) => <li key={result.profile}>{result.profile}：{result.message}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
 
       <div className="space-y-2">
         {profiles?.length === 0 && (
@@ -99,12 +140,13 @@ export function ProfilesView({ onOpen }: { onOpen: (profile: string) => void }) 
               <Button
                 variant="destructive"
                 size="sm"
+                disabled={restarting}
                 onClick={(e) => { e.stopPropagation(); setStopTarget(p.name); }}
               >
                 停止
               </Button>
             ) : (
-              <Button variant="outline" size="sm" disabled={busy === p.name} onClick={(e) => start(p.name, e)}>
+              <Button variant="outline" size="sm" disabled={restarting || busy === p.name} onClick={(e) => start(p.name, e)}>
                 {busy === p.name ? "启动中…" : "启动"}
               </Button>
             )}
