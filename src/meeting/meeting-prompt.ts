@@ -1,3 +1,6 @@
+import meeting from '@/prompts/meeting.json';
+import { renderPrompt } from '@/prompts/render';
+
 /**
  * Words that mean "stop the current run" when sent after the trigger. Runs are
  * serialized per meeting, so a hung run (e.g. an agent whose SessionEnd hook
@@ -50,19 +53,18 @@ export interface MeetingPromptInput {
 
 /** Compose the agent prompt: meeting context first, then the actual ask. */
 export function buildMeetingPrompt(input: MeetingPromptInput): string {
-  const parts: string[] = [];
-  parts.push('你正在参加一场飞书视频会议，以下是会议的实时字幕上下文。');
-  if (input.topic) parts.push(`会议主题：${input.topic}`);
-  parts.push('');
-  parts.push('=== 会议字幕（按时间顺序，可能不完整） ===');
-  parts.push(input.transcript.length ? input.transcript.join('\n') : '（暂无字幕）');
-  parts.push('=== 字幕结束 ===');
-  parts.push('');
-  parts.push(input.askedBy ? `参会人「${input.askedBy}」在会中向你提问：` : '收到的请求：');
-  parts.push(input.question);
-  parts.push('');
-  parts.push(
-    '请基于上面的会议上下文作答。回答会被发到会议里，请简洁（尽量 200 字内），不要用 markdown 标题。',
-  );
-  return parts.join('\n');
+  const intro = [meeting.intro];
+  if (input.topic) intro.push(renderPrompt(meeting.topic, { topic: input.topic }));
+
+  const lines = input.transcript.length ? input.transcript.join('\n') : meeting.empty;
+  const request = input.askedBy
+    ? renderPrompt(meeting.participant, { askedBy: input.askedBy })
+    : meeting.request;
+
+  return [
+    intro.join('\n'),
+    renderPrompt(meeting.transcript, { lines }),
+    [request, input.question].join('\n'),
+    meeting.reply,
+  ].join('\n\n');
 }

@@ -7,6 +7,7 @@ import { startRunFlow } from '@/bot/run-flow';
 import type { Controls } from '@/commands';
 import type { MeetingSummaryTarget } from '@/config/profile/schema';
 import { log } from '@/core/logger';
+import meeting from '@/prompts/meeting.json';
 import type { RunExecutor } from '@/runtime/run-executor';
 import type { SessionCatalog } from '@/session/catalog';
 import type { SessionStore } from '@/session/store';
@@ -177,7 +178,7 @@ export async function summarizeEndedMeeting(deps: MeetingAgentDeps): Promise<voi
   // deliver:'caller' — the meeting is over, so never try the in-meeting lane.
   const answer = await answerInMeeting(
     deps,
-    '会议已结束。请基于以上会议字幕输出一份纪要：讨论了什么、达成的结论、待办（含负责人，如字幕里有）。',
+    meeting.summary,
     { deliver: 'caller' },
   ).catch((err) => {
     log.warn('meeting', 'summary-run-failed', { meetingId: session.meetingId, err: String(err) });

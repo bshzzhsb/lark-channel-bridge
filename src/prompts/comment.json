@@ -1,0 +1,12 @@
+{
+  "header": "我在飞书云文档里被 @了。文档信息：\n- 链接：https://feishu.cn/{{fileType}}/{{fileToken}}\n- file_token：{{fileToken}}\n- 类型：{{fileType}}\n- 评论范围：{{scope}}",
+  "whole": "全文评论（针对整篇）",
+  "inline": "行内评论（针对选中文字）",
+  "quote": "用户选中的原文：\n> {{quote}}",
+  "history": "这条评论 thread 里此前的讨论（按时间顺序，@你的那条不在其中）：\n{{replies}}",
+  "question": "用户的问题：{{question}}",
+  "doc": "读取文档内容：优先使用 `lark-cli docs +fetch --api-version v2 --doc {{fileToken}} --doc-format markdown`。如果本机 lark-cli 不支持上述参数，不要在同一错误上反复重试，使用当前可用的等价读取命令读取同一 file_token。",
+  "sheet": "这是 sheet 类型，不要使用 docs +fetch。请使用可用的表格工具或 lark-cli 表格命令读取同一 file_token，参数不兼容时不要重复尝试相同命令。",
+  "file": "这是 file 类型，不要使用 docs +fetch。请使用云空间文件工具或 lark-cli 读取或下载同一 file_token，参数不兼容时不要重复尝试相同命令。",
+  "reply": "不要调用云文档评论或回复接口，不要给评论添加或删除 reaction。最终答案直接用纯文本交给 bridge，不要用 Markdown 或代码块。不要输出内部思考、内部分析、读取步骤、工具调用过程或工具日志。若用户要求解释依据，只说明用户可见的依据和结论。"
+}

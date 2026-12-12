@@ -4,9 +4,12 @@ import { modelLabel, normalizeModelSelection, resolveModelArg } from '@/agent/mo
 import { type AgentRunContextMessage, buildAgentPrompt } from '@/agent/prompt';
 import { fetchQuotedContext, fetchTopicContext, type QuotedContext } from '@/bot/quote';
 import type { Controls } from '@/commands';
+import { effectiveLarkCliIdentity } from '@/config/profile/schema';
 import { log } from '@/core/logger';
 import { toPromptAttachment } from '@/media/attachment';
 import type { LocalAttachment, MediaCache } from '@/media/cache';
+import im from '@/prompts/im.json';
+import { renderPrompt } from '@/prompts/render';
 import type { SessionCatalog } from '@/session/catalog';
 import type { SessionStore } from '@/session/store';
 
@@ -21,13 +24,6 @@ import {
   toPromptTopicMessage,
 } from './prompt-context';
 import type { ImRunRequest } from './types';
-
-const BRIDGE_AGENT_INSTRUCTIONS = [
-  '你在 bridge 进程中运行，普通 lark-cli 会继承 LARK_CHANNEL=1 并进入 bridge-bound 模式。',
-  '不要 unset LARK_CHANNEL / LARK_CHANNEL_HOME / LARK_CHANNEL_PROFILE / LARKSUITE_CLI_CONFIG_DIR，也不要用 env -u LARK_CHANNEL 绕回本机普通配置。',
-  'Codex bridge 默认使用 danger-full-access 对齐 Claude bridge 的 bypassPermissions 行为，因此 lark-cli 应能像用户本机终端一样访问 keychain。',
-  '如果提示 lark-channel context detected but not bound，停止当前操作并请用户重启 bridge 或运行 bridge doctor/preflight；不要改用普通 profile，不要自行 bind，也不要直接读取 config.json 里的账号或密钥。',
-];
 
 export interface ImPromptDeps {
   channel: LarkChannel;
@@ -69,7 +65,7 @@ export function createImPromptPreparer(deps: ImPromptDeps) {
     const prompt =
       runOptions?.prompt !== undefined
         ? [
-            ...(extraInstructions ?? []),
+            ...extraInstructions,
             contextMessages.length > 0
               ? buildAgentPrompt({
                   context: buildPromptContext(batch, batch[0]!, channel.botIdentity),
@@ -87,6 +83,7 @@ export function createImPromptPreparer(deps: ImPromptDeps) {
             topicContext,
             contextMessages,
             botIdentity: channel.botIdentity,
+            allowUserAuth: effectiveLarkCliIdentity(controls.profileConfig) === 'user-default',
             extraInstructions,
           });
 
@@ -109,7 +106,8 @@ function buildPrompt(input: {
   topicContext: QuotedContext[];
   contextMessages: AgentRunContextMessage[];
   botIdentity?: { openId: string; name?: string };
-  extraInstructions?: string[];
+  allowUserAuth: boolean;
+  extraInstructions: string[];
 }): string {
   const { batch, attachments, quotes, topicContext, contextMessages, botIdentity, extraInstructions } =
     input;
@@ -118,20 +116,26 @@ function buildPrompt(input: {
   if (!first) return '';
 
   const context = buildPromptContext(batch, first, botIdentity);
-
   const userInput = buildUserInput(batch, attachments);
+  const interactiveCards = batch.map(toPromptInteractiveCard).filter(isDefined);
+
+  // 仅按本轮真实消息和当前身份策略补充说明，不根据用户文本猜测场景。
+  const instructions: string[] = [];
+  if (context.chatType === 'group') instructions.push(im.group);
+  if (context.chatType === 'p2p' && input.allowUserAuth) instructions.push(im.oauth);
+  if (quotes.length) instructions.push(im.quoted);
+  if (interactiveCards.length || quotes.some((q) => q.rawContentType === 'interactive')) {
+    instructions.push(im.card);
+  }
 
   return buildAgentPrompt({
     context,
-    instructions:
-      extraInstructions && extraInstructions.length > 0
-        ? [...BRIDGE_AGENT_INSTRUCTIONS, ...extraInstructions]
-        : BRIDGE_AGENT_INSTRUCTIONS,
+    instructions: [...instructions, ...extraInstructions],
     userInput,
     contextMessages,
     ...(topicContext.length > 0 ? { topicContext: topicContext.map(toPromptTopicMessage) } : {}),
     quotedMessages: quotes.map(toPromptQuote),
-    interactiveCards: batch.map(toPromptInteractiveCard).filter(isDefined),
+    interactiveCards,
     attachments: attachments.map(toPromptAttachment),
   });
 }
@@ -156,8 +160,8 @@ function buildUserInput(batch: NormalizedMessage[], attachments: LocalAttachment
   return texts.length > 0
     ? texts.join('\n\n')
     : attachments.length > 0
-      ? '请看下面的附件。'
-      : '（对方发来一条没有正文的消息——通常是只 @ 了你的唤醒（ping）。请简短回应。）';
+      ? im.attachments
+      : im.ping;
 }
 
 async function resolveAttachments(deps: ImPromptDeps, request: ImRunRequest) {
@@ -279,10 +283,7 @@ function resolveModelInstructions(
   lastRunModelByScope.set(scope, modelSelection);
 
   const extraInstructions = modelSwitched
-    ? [
-        `用户刚把本会话使用的模型切换为「${modelLabel(agentKind, modelPref)}」。` +
-          '之前的对话里可能提到别的模型,请以当前模型为准;若被问到你用的是什么模型,据此回答。',
-      ]
+    ? [renderPrompt(im.modelChange, { model: modelLabel(agentKind, modelPref) })]
     : undefined;
 
   return { requestedModel, extraInstructions, modelSwitched, modelSelection };

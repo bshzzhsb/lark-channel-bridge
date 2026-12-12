@@ -373,6 +373,12 @@ Cloud-doc comments do not need a separate workspace binding or document allowlis
 
 **The agent says it cannot see an image I sent.** Upgrade to the latest version. Releases before 0.1.0 had a filename-dedup bug.
 
+## Agent prompts
+
+Prompt templates live in `src/prompts/*.json` in the source tree. Each turn includes the core rules from `system.json`. Regular chat adds group, quote, and card instructions from `im.json` as needed. Only direct messages in personal mode with the effective `user-default` policy include the OAuth steps. The agent should leave identity policy changes to the profile administrator.
+
+`guard.json` and `onboard.json` share the reporting format in `task-report.json`. Document comments, meetings, and diagnostics use `comment.json`, `meeting.json`, and `doctor.json` respectively. Keep the `{{name}}` placeholders when editing. The build bundles the templates, so run `pnpm build` and restart the bridge using that build after changes.
+
 ## Testing and CI
 
 Local checks:

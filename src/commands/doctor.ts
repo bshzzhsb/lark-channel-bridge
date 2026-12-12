@@ -14,6 +14,7 @@ import { log, reportMetric } from '@/core/logger';
 import { canRunAdminCommand, canUseDm, canUseGroup } from '@/policy/access';
 import { evaluateRunPolicy } from '@/policy/run-policy';
 import { resolveWorkingDirectory } from '@/policy/workspace';
+import doctor from '@/prompts/doctor.json';
 import { RunRejected } from '@/runtime/errors';
 import type { RunExecutor } from '@/runtime/run-executor';
 
@@ -22,8 +23,6 @@ import { formatOwnerState, runtimeAccessStatus } from './status';
 import type { CommandContext } from './types';
 import { effectiveWorkspaceCwd } from './workspace';
 
-const DOCTOR_ECHO_PROMPT =
-  'Bridge doctor agent echo check. Do not inspect files, do not use history, and reply exactly: OK';
 const DOCTOR_RATE_LIMIT_MS = 30_000;
 const doctorInFlightProfiles = new Set<string>();
 const doctorLastByOperator = new Map<string, number>();
@@ -72,7 +71,7 @@ export async function handleDoctor(args: string, ctx: CommandContext): Promise<v
       ...(ctx.msg.threadId ? { threadId: ctx.msg.threadId } : {}),
     },
     attachments: [],
-    prompt: DOCTOR_ECHO_PROMPT,
+    prompt: doctor.echo,
     requestedCwd: workspace.requestedCwd,
     cwdRealpath: workspace.cwdRealpath,
     access: canRunAdminCommand(ctx.controls.profileConfig, ctx.controls, ctx.msg.senderId),
