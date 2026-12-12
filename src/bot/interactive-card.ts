@@ -22,8 +22,8 @@
  *      `[interactive card]` (lib/index.js:88951,88955). We fall back to the
  *      raw JSON so Claude can see the card structure.
  *
- * All branches wrap output in an `<interactive_card>` block. Claude is
- * taught in BRIDGE_SYSTEM_PROMPT not to echo the XML tag back to the user.
+ * 引用和话题历史里的卡片保留 <interactive_card> 标记，当前消息的卡片则通过
+ * interactive_cards 数组提供原始内容。
  */
 export const INTERACTIVE_CARD_PLACEHOLDER = '[interactive card]';
 

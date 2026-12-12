@@ -6,23 +6,21 @@ import {
   prefixBridgeSystemPrompt,
 } from '@/agent/bridge-system-prompt';
 
-describe('bridge system prompt bot collaboration rules', () => {
-  it('states that bots only receive messages via a real structured mention', () => {
-    expect(BRIDGE_SYSTEM_PROMPT).toContain('只有被真实 @');
-    expect(BRIDGE_SYSTEM_PROMPT).toContain('收不到');
+describe('bridge system prompt', () => {
+  it('keeps profile and authorization boundaries in the shared prompt', () => {
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('LARKSUITE_CLI_CONFIG_DIR');
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('禁止绕回本机配置');
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('bridge_context.chatType');
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('禁止在群里发送授权链接');
+    expect(BRIDGE_SYSTEM_PROMPT).not.toMatch(/lark-cli (config|auth login)|danger-full-access/);
   });
 
-  it('scopes the mention requirement to bots, not human users', () => {
-    expect(BRIDGE_SYSTEM_PROMPT).toContain('人类用户');
-  });
-
-  it('tells the agent not to mention other bots by default to avoid loops', () => {
-    expect(BRIDGE_SYSTEM_PROMPT).toContain('默认不要 @ 其他 bot');
-    expect(BRIDGE_SYSTEM_PROMPT).toContain('死循环');
-  });
-
-  it('allows mentioning a bot when the user explicitly asks for a handoff', () => {
-    expect(BRIDGE_SYSTEM_PROMPT).toContain('用户明确要求');
+  it('requires signed card callbacks and uses the serialized context keys', () => {
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('bridge_context.chatId');
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('__bridge_cb: true');
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('bridge_token');
+    expect(BRIDGE_SYSTEM_PROMPT).toContain('无法签名时改用展示卡');
+    expect(BRIDGE_SYSTEM_PROMPT).not.toMatch(/bridge_context\.chat_|<quoted_message>/);
   });
 
   it('points self-identification at the bridge_context botOpenId field', () => {

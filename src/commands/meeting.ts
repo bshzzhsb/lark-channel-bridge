@@ -2,6 +2,7 @@ import { isMeetingNo } from '@/meeting/api';
 import { describeMeetingError, type MeetingManager } from '@/meeting/manager';
 import { answerInMeeting, meetingScopeId } from '@/meeting/orchestrator';
 import type { MeetingSession } from '@/meeting/session';
+import meeting from '@/prompts/meeting.json';
 
 import { reply } from './reply';
 import type { CommandContext } from './types';
@@ -114,8 +115,7 @@ export async function handleMeeting(args: string, ctx: CommandContext): Promise<
         return;
       }
       const session = picked.session;
-      const question =
-        sub === 'notes' ? '请基于以上会议字幕做一份简洁纪要：讨论了什么、结论、待办（如有）。' : rest;
+      const question = sub === 'notes' ? meeting.notes : rest;
       if (!question) {
         await reply(ctx, '用法：`/meeting ask <问题>`');
         return;

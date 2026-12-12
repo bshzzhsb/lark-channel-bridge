@@ -1,6 +1,8 @@
 import type { CommentEvent, LarkChannel } from '@larksuite/channel';
 
 import { log } from '@/core/logger';
+import comment from '@/prompts/comment.json';
+import { renderPrompt } from '@/prompts/render';
 
 import {
   commentDocumentScopeId,
@@ -110,51 +112,27 @@ export function extractCommentQuestionFromReplies(
 }
 
 export function buildCommentPrompt(target: ResolvedTarget, ctx: CommentContext): string {
-  const docUrl = `https://feishu.cn/${target.fileType}/${target.fileToken}`;
-  const parts: string[] = [];
-  parts.push('我在飞书云文档里被 @了。文档信息：');
-  parts.push(`- 链接：${docUrl}`);
-  parts.push(`- file_token：${target.fileToken}`);
-  parts.push(`- 类型：${target.fileType}`);
-  parts.push(`- 评论范围：${ctx.isWhole ? '全文评论（针对整篇）' : '行内评论（针对选中文字）'}`);
-  if (ctx.quote) {
-    parts.push('');
-    parts.push(`用户选中的原文：\n> ${ctx.quote.replace(/\n/g, '\n> ')}`);
-  }
-  if (ctx.priorReplies.length > 0) {
-    parts.push('');
-    parts.push('这条评论 thread 里此前的讨论（按时间顺序，@你的那条不在其中）：');
-    ctx.priorReplies.forEach((text, i) => {
-      parts.push(`${i + 1}. ${text}`);
-    });
-  }
-  parts.push('');
-  parts.push(`用户的问题：${ctx.question}`);
-  parts.push('');
-  parts.push(commentReadInstruction(target));
-  parts.push('');
-  parts.push(
-    '评论回复由 bridge 负责：不要调用云文档评论或回复接口，也不要给评论添加或删除 reaction；最终答案直接用纯文本交给 bridge。',
-  );
-  parts.push('');
-  parts.push(
-    '回复要求：直接用纯文本，不要 markdown（不要 ** __ # - * > ` 之类的标记），不要代码块；不要输出内部思考、内部分析、读取步骤、工具调用过程或工具日志。若用户要求解释依据，只说明用户可见的依据和结论。云文档评论框不渲染 markdown，会原样显示这些符号。',
-  );
-  return parts.join('\n');
-}
+  const { fileType, fileToken } = target;
+  const read = fileType === 'doc' || fileType === 'docx'
+    ? renderPrompt(comment.doc, { fileToken })
+    : fileType === 'sheet' ? comment.sheet : comment.file;
 
-function commentReadInstruction(target: ResolvedTarget): string {
-  if (target.fileType === 'doc' || target.fileType === 'docx') {
-    return (
-      '读取文档内容：优先使用当前 docs v2 读取命令：\n' +
-      `  \`lark-cli docs +fetch --api-version v2 --doc ${target.fileToken} --doc-format markdown\`\n` +
-      '如果本机 lark-cli 不支持上述参数，不要在同一错误上反复重试；使用当前可用的等价读取命令读取同一 file_token。'
-    );
+  // 先给出选区与历史讨论，再单独标明本轮问题，避免重复引用当前评论。
+  const parts = [
+    renderPrompt(comment.header, {
+      fileType,
+      fileToken,
+      scope: ctx.isWhole ? comment.whole : comment.inline,
+    }),
+  ];
+  if (ctx.quote) parts.push(renderPrompt(comment.quote, { quote: ctx.quote.replace(/\n/g, '\n> ') }));
+  if (ctx.priorReplies.length) {
+    const replies = ctx.priorReplies.map((text, i) => `${i + 1}. ${text}`).join('\n');
+    parts.push(renderPrompt(comment.history, { replies }));
   }
-  if (target.fileType === 'sheet') {
-    return '读取表格内容：这是 sheet 类型，不要使用 docs +fetch。请按当前可用的表格读取工具或本机 lark-cli 支持的表格读取命令读取同一 file_token；如果命令参数不兼容，不要在同一错误上反复重试。';
-  }
-  return '读取文件内容：这是 file 类型，不要使用 docs +fetch。请按当前可用的云空间文件工具或本机 lark-cli 支持的文件读取/下载命令处理同一 file_token；如果命令参数不兼容，不要在同一错误上反复重试。';
+
+  parts.push(renderPrompt(comment.question, { question: ctx.question }), read, comment.reply);
+  return parts.join('\n\n');
 }
 
 function isBridgeSelfReply(channel: LarkChannel, evt: CommentEvent): boolean {

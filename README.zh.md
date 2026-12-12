@@ -373,6 +373,12 @@ grep '"event":"enter"' ~/.lark-channel/profiles/<profile>/logs/bridge-$(date +%Y
 
 **图片发过去 agent 说看不到**：升级到最新版，0.1.0 之前的版本有文件名去重 bug。
 
+## Agent 提示词
+
+源码中的提示词按场景存放在 `src/prompts/*.json`。每轮都会发送 `system.json` 的核心规则。普通聊天按需加入 `im.json` 的群聊、引用和卡片说明。仅当个人模式下的有效身份策略为 `user-default` 时，私聊才会附带 OAuth 操作步骤。Agent 不应自行修改身份策略。
+
+`guard.json` 和 `onboard.json` 共用 `task-report.json` 的汇报格式。云文档评论、会议和诊断分别使用 `comment.json`、`meeting.json` 和 `doctor.json`。编辑时保留 `{{变量名}}` 占位符。模板在构建时打包，修改后运行 `pnpm build` 并重启使用该构建的 bridge。
+
 ## 测试与 CI
 
 本地检查：

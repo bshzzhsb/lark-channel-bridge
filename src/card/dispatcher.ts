@@ -11,6 +11,8 @@ import { existingRootTopicScope } from '@/bot/topic-scope';
 import { type CommandContext, type Controls,runCommandHandler } from '@/commands';
 import { log } from '@/core/logger';
 import { canUseDm, canUseGroup } from '@/policy/access';
+import im from '@/prompts/im.json';
+import { renderPrompt } from '@/prompts/render';
 import type { RunExecutor } from '@/runtime/run-executor';
 import type { SessionCatalog } from '@/session/catalog';
 import type { SessionStore } from '@/session/store';
@@ -195,7 +197,7 @@ function forwardToAgent(
     threadId,
     senderId: deps.evt.operator.openId,
     senderName: deps.evt.operator.name,
-    content: `[card-click] ${JSON.stringify(merged)}`,
+    content: renderPrompt(im.click, { payload: JSON.stringify(merged) }),
     rawContentType: 'card_action',
     resources: [],
     mentions: [],

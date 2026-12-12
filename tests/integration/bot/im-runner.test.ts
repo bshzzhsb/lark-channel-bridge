@@ -88,6 +88,53 @@ async function harness() {
   return { run, runner, deps, agent, sessions, controls, fakeChannel, cotClient };
 }
 
+describe('IM prompt selection', () => {
+  it('keeps normal bot-only DM turns free of duplicate instructions, including on resume', async () => {
+    const h = await harness();
+    await h.run();
+    await h.run();
+    expect(h.agent.runOptions[1]?.sessionId).toBe('session-1');
+    for (const { prompt } of h.agent.runOptions) {
+      expect(prompt).toContain('<bridge_context>');
+      expect(prompt).toContain('<user_input>');
+      expect(prompt).not.toMatch(/bridge_instructions|LARK_CHANNEL|danger-full-access|bypassPermissions/);
+    }
+  });
+
+  it('only offers the login flow for a personal user-default DM, even after a live mode change', async () => {
+    const h = await harness();
+    h.controls.profileConfig.larkCli.identityPreset = 'user-default';
+    await h.run();
+    const prompt = h.agent.runOptions[0]!.prompt;
+    expect(prompt).toContain('lark-cli auth login --no-wait');
+    expect(prompt).toContain('lark-cli auth login --device-code');
+    expect(prompt).not.toMatch(/lark-cli config|真实 @/);
+
+    h.controls.profileConfig.mode = 'team';
+    await h.run();
+    expect(h.agent.runOptions[1]!.prompt).not.toContain('auth login');
+  });
+
+  it('selects group and card rules from the current batch', async () => {
+    const h = await harness();
+    h.controls.profileConfig.larkCli.identityPreset = 'user-default';
+    const prepare = createImPromptPreparer(h.deps);
+    const group = { ...message(), chatType: 'group' as const };
+    const request = { scope: 'chat-1', mode: 'group' as const, cotRun: {} as RunCot };
+    const { prompt } = await prepare({ ...request, batch: [group] });
+    expect(prompt).toContain('只有被真实 @');
+    expect(prompt).toContain('人类用户无需 @');
+    expect(prompt).toContain('默认不要 @ 其他 bot');
+    expect(prompt).toContain('用户明确要求');
+    expect(prompt).not.toMatch(/auth login|user_dsl|quoted_messages/);
+
+    const card = { ...group, rawContentType: 'interactive', raw: { message: { content: '{}' } } };
+    const result = await prepare({ ...request, batch: [card] });
+    expect(result.prompt).toContain('<interactive_cards>');
+    expect(result.prompt).toContain('user_dsl');
+  });
+});
+
 describe.each(['brief', 'off', 'failed'] as const)('onboard orchestration with COT %s', (cotMode) => {
   it.each([
     { placement: 'thread', topic: false },
@@ -370,6 +417,7 @@ describe('IM runner lifecycle / run lifecycle and delivery', () => {
     };
     expect(context.messages.map((m) => m.messageId)).toEqual(['om_background']);
     expect(prompt).toContain('<quoted_messages>');
+    expect(prompt).toContain('quoted_messages 是用户引用的消息');
     expect(prompt).toContain('<topic_context>');
   });
 
