@@ -20,7 +20,7 @@ afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
 
-describe('RunExecutor', () => {
+describe('RunExecutor / submission and fanout', () => {
   it('generates one runId and wires it through adapter, record, and active runs', async () => {
     const h = await createHarness({
       events: [{ type: 'done', terminationReason: 'normal' }],
@@ -100,7 +100,9 @@ describe('RunExecutor', () => {
     expect(second.runId).toBe('run-2');
     await collect(second.subscribe());
   });
+});
 
+describe('RunExecutor / admission checks', () => {
   it('rejects expired policy before spawning the adapter', async () => {
     const h = await createHarness({ events: [] });
 
@@ -217,7 +219,9 @@ describe('RunExecutor', () => {
       resume();
     }
   });
+});
 
+describe('RunExecutor / cleanup and cancellation', () => {
   it('releases pool and active run state when adapter spawn fails', async () => {
     const h = await createHarness({ agent: new ThrowingAgent() });
 
@@ -266,7 +270,7 @@ describe('RunExecutor', () => {
     expect(h.activeRuns.get('scope-1')).toBeUndefined();
     expect(h.pool.snapshot()).toMatchObject({ active: 0, waiting: 0 });
   });
-});
+  });
 
 async function createHarness(options: {
   events?: FakeAgentEvents;

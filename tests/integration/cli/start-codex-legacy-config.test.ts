@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createRuntimeAgent } from '@/cli/commands/start';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
-import { createRootConfig, saveRootConfig } from '@/config/profile-store';
-import { resolveProfileRuntime } from '@/runtime/profile-runtime';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
+import { createRootConfig, saveRootConfig } from '@/config/profile/store';
+import { resolveProfileRuntime } from '@/runtime/profile';
 
-const { loadRootConfig } = await import('@/config/profile-store');
+const { loadRootConfig } = await import('@/config/profile/store');
 
 const cleanups: Array<() => Promise<void>> = [];
 

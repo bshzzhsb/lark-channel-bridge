@@ -10,7 +10,7 @@ import {
   type AgentKind,
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
+} from '@/config/profile/schema';
 import type { ProcessEntry } from '@/runtime/registry';
 
 const roots: string[] = [];

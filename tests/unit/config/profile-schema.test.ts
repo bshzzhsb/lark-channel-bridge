@@ -8,7 +8,7 @@ import {
   createDefaultProfileConfig,
   effectiveLarkCliIdentity,
   normalizeProfileConfig,
-} from '@/config/profile-schema';
+} from '@/config/profile/schema';
 
 const app = {
   id: 'cli_test',
@@ -16,7 +16,7 @@ const app = {
   tenant: 'feishu' as const,
 };
 
-describe('profile schema', () => {
+describe('profile schema / profile defaults and access', () => {
   it('defaults Claude sandbox to danger-full-access through canonical permissions', () => {
     const cfg = createDefaultProfileConfig({
       agentKind: 'claude',
@@ -151,7 +151,9 @@ describe('profile schema', () => {
       showToolCalls: false,
     });
   });
+});
 
+describe('profile schema / workspace and CLI identity', () => {
   it('keeps valid reply placement choices and drops invalid ones', () => {
     const cfg = normalizeProfileConfig({
       schemaVersion: 2,
@@ -232,7 +234,9 @@ describe('profile schema', () => {
 
     expect(cfg.workspaces).toEqual({ default: '/repo' });
   });
+});
 
+describe('profile schema / comments and attachments', () => {
   it('drops comment config while tolerating legacy comment fields', () => {
     const cfg = normalizeProfileConfig({
       schemaVersion: 2,
@@ -335,7 +339,9 @@ describe('profile schema', () => {
 
     expect(cfg.codex?.inheritCodexHome).toBe(false);
   });
+});
 
+describe('profile schema / permission migration', () => {
   it('defaults Claude permissions to full/full and derives legacy sandbox for runtime compatibility', () => {
     const cfg = createDefaultProfileConfig({
       agentKind: 'claude',
@@ -481,7 +487,9 @@ describe('profile schema', () => {
       },
     });
   });
+});
 
+describe('profile schema / permission bounds', () => {
   it('rejects Claude permission overrides wider than max access', () => {
     expect(() =>
       normalizeProfileConfig({
@@ -585,4 +593,4 @@ describe('profile schema', () => {
       maxAccess: 'workspace',
     });
   });
-});
+  });

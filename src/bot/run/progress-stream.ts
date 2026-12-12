@@ -1,5 +1,7 @@
 import type { LarkChannel } from '@larksuite/channel';
 
+import { setTimeout as delay } from 'node:timers/promises';
+
 import { finalAnswerOnlyState } from '@/bot/cot';
 import type { RunState } from '@/card/run-state';
 import { renderText } from '@/card/text-renderer';
@@ -86,31 +88,16 @@ export function shouldOpenProgressStream(state: RunState): boolean {
   return renderText({ ...state, footer: null }).trim() !== '';
 }
 
-/**
- * What Codex's dedicated final reply may carry, given what the progress stream
- * already put on screen.
- *
- * `finalAnswerOnlyState` falls back to the run's text blocks when Codex held
- * nothing back for the end — correct where nothing was streamed (CoT, text
- * mode, a stream we gave up on), but those blocks are already visible once a
- * stream rendered them, and repeating them posts the same words a second time.
- * Codex leaves the answer in `blocks` more often than it looks: any abnormal
- * turn end (`turn.failed`, or the process exiting before `turn.completed`)
- * flushes the pending message as text instead of `final_text`.
- *
- * Terminal notices are dropped for the same reason — the stream rendered them.
- */
+// 进度流已显示的正文和终止提示无需重发。只有独立保留的答案还需要发送。
 export function finalReplyState(progress: LazyProgressStream, state: RunState): RunState {
-  if (!progress.opened() || progress.abandoned()) return finalAnswerOnlyState(state);
+  const answer = finalAnswerOnlyState(state);
+  if (progress.opened() && !progress.abandoned()) {
+    return { ...answer, terminal: 'done', errorMsg: undefined };
+  }
 
-  return {
-    ...state,
-    blocks: state.finalText ? [{ kind: 'text', content: state.finalText, streaming: false }] : [],
-    reasoning: { content: '', active: false },
-    footer: null,
-    terminal: 'done',
-    errorMsg: undefined,
-  };
+  // 只有普通进度流未能展示且没有独立答案时，才补发原本应当内联显示的正文。
+  if (state.finalText) return answer;
+  return { ...answer, blocks: state.blocks.filter((block) => block.kind === 'text') };
 }
 
 /**
@@ -238,7 +225,7 @@ async function awaitStreamCompletion(
   // fallback would post the same answer twice once the stream catches up.
   const terminal = await Promise.race([
     streamResult,
-    delay(STREAM_TERMINAL_GRACE_MS).then(() => undefined),
+    delay(STREAM_TERMINAL_GRACE_MS),
   ]);
 
   if (!terminal) {
@@ -287,8 +274,4 @@ async function runFallbackReply(
   } catch (err) {
     log.fail('stream', err, { mode, step: 'fallback' });
   }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

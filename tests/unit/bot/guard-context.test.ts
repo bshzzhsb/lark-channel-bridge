@@ -1,7 +1,7 @@
 import type { LarkChannel } from '@larksuite/channel';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { GuardMessageContext } from '@/bot/guard-context';
+import { GuardMessageContext } from '@/bot/guard/context';
 import type { FeishuMessageItem } from '@/bot/quote';
 import * as quote from '@/bot/quote';
 

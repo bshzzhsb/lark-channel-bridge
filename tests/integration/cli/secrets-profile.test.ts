@@ -20,7 +20,7 @@ import {
   type AgentKind,
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
+} from '@/config/profile/schema';
 import { secretKeyForApp } from '@/config/schema';
 
 const roots: string[] = [];

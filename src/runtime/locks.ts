@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 
 import { isAgentKind } from '@/config/agent-kinds';
 import type { AppPaths } from '@/config/app-paths';
-import type { AgentKind } from '@/config/profile-schema';
+import type { AgentKind } from '@/config/profile/schema';
 
 const RUNTIME_LOCK_STALE_MS = 30_000;
 

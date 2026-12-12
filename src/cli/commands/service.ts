@@ -1,19 +1,21 @@
-import { createInterface } from 'node:readline';
-
 import { localAgents } from '@/config/agent-kinds';
 import { paths } from '@/config/paths';
-import { loadRootConfig, readActiveProfile } from '@/config/profile-store';
-import { isComplete } from '@/config/schema';
+import { loadRootConfig, readActiveProfile } from '@/config/profile/store';
 import { daemonStderrPath, daemonStdoutPath } from '@/daemon/paths';
 import { prepareProfileService } from '@/daemon/prepare-profile';
-import { getServiceAdapter, type ServiceAdapter, type ServiceResultLike } from '@/daemon/service-adapter';
-import { checkRuntimeLock, type RuntimeLockMeta } from '@/runtime/locks';
-import { type ProfileRuntime, resolveProfileRuntime } from '@/runtime/profile-runtime';
+import { getServiceAdapter, type ServiceAdapter } from '@/daemon/service-adapter';
+import type { RuntimeLockMeta } from '@/runtime/locks';
+import { resolveProfileRuntime } from '@/runtime/profile';
 import { type ProcessEntry, readAndPrune } from '@/runtime/registry';
-import { ProfileProcesses } from '@/ui/profile-processes';
+import { ProfileProcesses } from '@/ui/profile/processes';
 
-import { promptAndStopActiveBridgeMigrationConflict } from './migrate';
-import { stopProcessEntry, type StopProcessEntryResult } from './ps';
+import type { StopProcessEntryResult } from './ps';
+import {
+  assertLockNotHeldByAnotherRuntime,
+  ensureBridgeConfigured,
+  formatServiceStderr,
+  reportConnectAfter,
+} from './service-startup';
 
 export interface ServiceStartOptions {
   profile?: string;
@@ -25,7 +27,9 @@ export interface ServiceStartOptions {
   /** Skip lark-cli auto-install + bind during `start`. */
   skipCheckLarkCli?: boolean;
   confirmStopRuntimeLockProcess?: (meta: RuntimeLockMeta) => boolean | Promise<boolean>;
-  stopRuntimeLockProcess?: (meta: RuntimeLockMeta) => StopProcessEntryResult | Promise<StopProcessEntryResult>;
+  stopRuntimeLockProcess?: (
+    meta: RuntimeLockMeta,
+  ) => StopProcessEntryResult | Promise<StopProcessEntryResult>;
 }
 
 export interface ServiceProfileOptions {
@@ -37,7 +41,9 @@ async function lookupProfileEntry(profile: string): Promise<ProcessEntry | undef
   const runtime = await maybeResolveProfileRuntime(profile);
   const appId = runtime?.cfg.accounts?.app?.id;
   if (!appId) return undefined;
-  return readAndPrune().find((e) => e.appId === appId && e.profileName === profile && Boolean(e.botName));
+  return readAndPrune().find(
+    (e) => e.appId === appId && e.profileName === profile && Boolean(e.botName),
+  );
 }
 
 /**
@@ -55,206 +61,6 @@ function requireAdapter(cmdName: string, serviceId: string, runArgs?: string[]):
 }
 
 /**
- * Strip the misleading "Try re-running the command as root for richer
- * errors" line that launchctl always appends — it's incorrect for our
- * per-user LaunchAgents domain. Running as root targets a different
- * domain (system-wide) and won't even see our plist.
- */
-function formatServiceStderr(stderr: string): string {
-  return stderr
-    .split('\n')
-    .filter((line) => !/re-running the command as root/i.test(line))
-    .join('\n')
-    .trim();
-}
-
-/**
- * Map common failure patterns to Chinese-language hints. Falls through
- * to the raw stderr (with platform-specific noise stripped) so power
- * users can still see the underlying problem.
- */
-function printServiceFailure(verb: 'started' | 'restarted', stderr: string): void {
-  const cleaned = formatServiceStderr(stderr);
-  const action = verb === 'started' ? '启动' : '重启';
-
-  if (/bootstrap failed.*input\/output error/i.test(cleaned)) {
-    console.error(`✗ bot ${action}失败。`);
-    console.error('');
-    console.error('最常见原因:旧的 bot 实例还在收尾。请试以下任一种:');
-    console.error('  1. 稍等几秒,重新运行 `start`');
-    console.error('  2. 或彻底清除注册再启动:');
-    console.error('       unregister');
-    console.error('       start');
-    console.error('');
-    console.error('原始错误:');
-    console.error(`  ${cleaned}`);
-    return;
-  }
-
-  console.error(`✗ bot ${action}失败:`);
-  console.error(cleaned);
-}
-
-async function ensureBridgeConfigured(opts: ServiceStartOptions): Promise<ProfileRuntime> {
-  const runtime = await resolveProfileRuntime({
-    profile: opts.profile,
-    agent: opts.agent,
-    workspace: opts.workspace,
-    appId: opts.appId,
-    appSecret: opts.appSecret,
-    tenant: opts.tenant,
-    allowBootstrap: true,
-    handleActiveBridgeMigrationConflict: async (err) => {
-      const handled = await promptAndStopActiveBridgeMigrationConflict(err, {
-        cancelMessage: '已取消启动。',
-      });
-      if (!handled) process.exit(0);
-      return true;
-    },
-  });
-  if (!isComplete(runtime.cfg)) {
-    console.error('bot 还没配置 app 凭据。');
-    console.error('请重新运行 `start` 完成首次扫码向导或传入已有应用信息。');
-    process.exit(1);
-  }
-  return runtime;
-}
-
-async function assertLockNotHeldByAnotherRuntime(
-  kind: 'profile' | 'app',
-  target: string,
-  adapter: ServiceAdapter,
-  opts: Pick<ServiceStartOptions, 'confirmStopRuntimeLockProcess' | 'stopRuntimeLockProcess'> = {},
-): Promise<void> {
-  for (;;) {
-    const lock = await checkRuntimeLock(target);
-    if (!lock.locked) return;
-
-    const servicePid = adapter.isRunning() ? adapter.parseStatus(adapter.describeStatus()).pid : undefined;
-    if (servicePid && lock.meta?.pid === Number(servicePid)) return;
-
-    console.error(`✗ 当前 ${kind === 'profile' ? 'profile' : 'app'} 已有 bridge 进程占用。`);
-    if (!lock.meta) {
-      console.error(`  lock: ${target}`);
-      console.error('  请先停止正在运行的占用进程，再执行 start。');
-      process.exit(1);
-    }
-    const app = lock.meta.appId ? ` app=${lock.meta.appId}` : '';
-    console.error(
-      `  holder: profile=${lock.meta.profile}${app} agent=${lock.meta.agentKind} pid=${lock.meta.pid} startedAt=${lock.meta.startedAt}`,
-    );
-
-    if (!opts.confirmStopRuntimeLockProcess && (!process.stdin.isTTY || !process.stdout.isTTY)) {
-      console.error(
-        `  非交互模式无法确认停止 ${kind === 'profile' ? 'profile' : 'app'} 占用进程。` +
-          '请先用 `lark-channel-bridge ps` 查看并用 `lark-channel-bridge kill <bot id>` 停止后重试。',
-      );
-      process.exit(1);
-    }
-
-    const confirmed = opts.confirmStopRuntimeLockProcess
-      ? await opts.confirmStopRuntimeLockProcess(lock.meta)
-      : await confirmStopRuntimeLockProcess();
-    if (!confirmed) {
-      console.log('已取消启动。');
-      process.exit(0);
-    }
-
-    const result = opts.stopRuntimeLockProcess
-      ? await opts.stopRuntimeLockProcess(lock.meta)
-      : await stopProcessEntry({ pid: lock.meta.pid });
-    if (result === 'killed') {
-      console.log(`✓ 已强制停止 pid ${lock.meta.pid}`);
-    } else {
-      console.log(`✓ 已停止 pid ${lock.meta.pid}`);
-    }
-  }
-}
-
-async function confirmStopRuntimeLockProcess(): Promise<boolean> {
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
-  try {
-    const answer = await new Promise<string>((resolve) =>
-      rl.question('是否停止旧进程并继续启动后台服务? [y/N]: ', resolve),
-    );
-    const normalized = answer.trim().toLowerCase();
-    return normalized === 'y' || normalized === 'yes';
-  } finally {
-    rl.close();
-  }
-}
-
-/**
- * Poll `~/.lark-channel/processes.json` for a freshly-registered bridge
- * instance whose appId matches our config and whose `botName` is filled —
- * the latter only happens AFTER the WS handshake to Feishu succeeds, so
- * by the time we see it the daemon is genuinely online.
- *
- * `beforePids` is the set of pids already running before we kicked off
- * the start/restart; we exclude them so the previous daemon instance
- * (in restart scenarios, briefly) or a separate foreground `run` doesn't
- * get misreported as our newly-spawned one.
- */
-async function waitForServiceConnect(
-  appId: string,
-  profile: string,
-  beforePids: ReadonlySet<number>,
-  timeoutMs = 30_000,
-): Promise<ProcessEntry | undefined> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    const live = readAndPrune();
-    const fresh = live.find(
-      (e) => e.appId === appId && e.profileName === profile && !beforePids.has(e.pid) && Boolean(e.botName),
-    );
-    if (fresh) return fresh;
-    await new Promise((r) => setTimeout(r, 500));
-  }
-  return undefined;
-}
-
-/**
- * Snapshot current pids for this app + invoke the OS service action +
- * wait for a fresh registry entry, then print the same connection line
- * `run` uses. Used by both `start` and `restart`.
- */
-async function reportConnectAfter(
-  verb: 'started' | 'restarted',
-  profile: string,
-  fn: () => ServiceResultLike,
-): Promise<void> {
-  const { cfg } = await resolveProfileRuntime({ profile, allowBootstrap: false });
-  const appId = cfg.accounts?.app?.id ?? '';
-  const beforePids = new Set(
-    readAndPrune()
-      .filter((e) => e.appId === appId && e.profileName === profile)
-      .map((e) => e.pid),
-  );
-
-  const r = await fn();
-  if (!r.ok) {
-    printServiceFailure(verb, r.stderr);
-    process.exit(1);
-  }
-
-  const action = verb === 'started' ? '正在等待 bot 连接...' : '正在等待 bot 重新连接...';
-  console.log(action);
-
-  const entry = await waitForServiceConnect(appId, profile, beforePids);
-  if (entry) {
-    const verbZh = verb === 'started' ? '已启动' : '已重启';
-    const agent = agentDisplay(entry.agentKind);
-    console.log(
-      `✓ ${verbZh}  bot: ${entry.botName} (${entry.appId})  agent: ${agent.displayName} (${agent.id})  进程: ${entry.id}`,
-    );
-    return;
-  }
-  console.warn(`⚠ 已下发指令,但 30 秒内未观察到 bot 连接成功 (${verb})。`);
-  console.warn(`  查看日志: tail -f ${daemonStderrPath(profile)}`);
-  console.warn(`              tail -f ${daemonStdoutPath(profile)}`);
-}
-
-/**
  * `bridge start` — install (write file + reload) then start.
  *
  * Always re-installs so that `process.execPath` (current node binary)
@@ -266,7 +72,12 @@ export async function runServiceStart(opts: ServiceStartOptions = {}): Promise<v
   const { profile, cfg, appPaths } = runtime;
   const adapter = requireAdapter('start', profile, ['run', '--profile', profile]);
   await assertLockNotHeldByAnotherRuntime('profile', appPaths.profileLockFile, adapter, opts);
-  await assertLockNotHeldByAnotherRuntime('app', appPaths.appLockFile(cfg.accounts.app.id), adapter, opts);
+  await assertLockNotHeldByAnotherRuntime(
+    'app',
+    appPaths.appLockFile(cfg.accounts.app.id),
+    adapter,
+    opts,
+  );
   await prepareProfileService(runtime, opts.skipCheckLarkCli);
 
   await adapter.install();
@@ -400,7 +211,8 @@ export async function runServiceStatus(opts: ServiceProfileOptions = {}): Promis
 
   if (entry) {
     console.log(`✓ bot ${entry.botName} (${entry.appId}) 正在后台运行`);
-    if (entry.agentKind) console.log(`  Agent: ${localAgents[entry.agentKind].displayName} (${entry.agentKind})`);
+    if (entry.agentKind)
+      console.log(`  Agent: ${localAgents[entry.agentKind].displayName} (${entry.agentKind})`);
   } else {
     console.log('✓ bot 正在后台运行');
   }
@@ -462,9 +274,4 @@ async function maybeResolveProfileRuntime(
     }
     throw err;
   }
-}
-
-function agentDisplay(agentKind: ProcessEntry['agentKind']): { id: string; displayName: string } {
-  const id = agentKind ?? 'claude';
-  return { id, displayName: localAgents[id].displayName };
 }

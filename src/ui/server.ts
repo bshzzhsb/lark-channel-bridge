@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import { readActiveProfile } from '@/config/profile-store';
+import { readActiveProfile } from '@/config/profile/store';
 import { log } from '@/core/logger';
 
 import { addBotToChatView, userAuthStatus, userLoginComplete, userLoginStart } from './api';
@@ -10,8 +10,8 @@ import { HttpError, readJsonBody, sendHtml, sendJson } from './http';
 import { INTERNAL_ROUTES } from './internal-routes';
 import { startLocalServer } from './local-server';
 import { onboardCreate, onboardState, onboardValidate } from './onboard';
-import { profileFromRequest, profileRoute, runProfileRoute, uiProfile } from './profile-api';
-import { ProfileProcesses } from './profile-processes';
+import { profileFromRequest, profileRoute, runProfileRoute, uiProfile } from './profile/api';
+import { ProfileProcesses } from './profile/processes';
 import { finishQrRegistration, qrStatus, startQrRegistration } from './qr-register';
 import type { UiServerDeps, UiServerHandle } from './types';
 
@@ -126,7 +126,9 @@ async function route(
     const entry = await processes.find(profile);
     if (entry) {
       const params = new URLSearchParams({ profile });
-      for (const key of ['query', 'pageToken']) {
+
+      // 在线机器人由独立进程处理请求，需一并转发候选模型和刷新标志。
+      for (const key of ['query', 'pageToken', 'model', 'refresh']) {
         const value = url.searchParams.get(key);
         if (value !== null) params.set(key, value);
       }

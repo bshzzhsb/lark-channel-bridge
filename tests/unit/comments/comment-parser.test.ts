@@ -4,7 +4,7 @@ import {
   buildCommentPrompt,
   extractCommentQuestionFromReplies,
   stripMarkdown,
-} from '@/bot/comments.js';
+} from '@/bot/comments';
 
 describe('comment parser', () => {
   it('keeps docs_link text in the question and omits person mentions', () => {

@@ -3,6 +3,7 @@ import gracefulFs from 'graceful-fs';
 import { randomBytes } from 'node:crypto';
 import { chmod, mkdir, open, rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 const gracefulRename = promisify(gracefulFs.rename);
@@ -68,7 +69,7 @@ async function renameWithRetry(
     } catch (err) {
       lastErr = err;
       if (!isTransientRenameError(err) || attempt === maxAttempts) break;
-      await sleep(delayMs * attempt);
+      await delay(delayMs * attempt);
     }
   }
   throw lastErr;
@@ -94,8 +95,4 @@ async function fsyncDir(path: string): Promise<void> {
   } catch {
     // Directory fsync is best-effort across platforms.
   }
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

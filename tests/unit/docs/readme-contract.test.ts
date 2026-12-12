@@ -36,7 +36,7 @@ describe('README runtime contract', () => {
     const [cli, help, configCard] = await Promise.all([
       readFile(new URL('../../../src/cli/index.ts', import.meta.url), 'utf8'),
       readFile(new URL('../../../src/card/templates.ts', import.meta.url), 'utf8'),
-      readFile(new URL('../../../src/card/config-card.ts', import.meta.url), 'utf8'),
+      readFile(new URL('../../../src/card/config/index.ts', import.meta.url), 'utf8'),
     ]);
 
     expect(cli).toContain('--workspace <path>');

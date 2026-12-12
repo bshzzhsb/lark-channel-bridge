@@ -7,7 +7,7 @@ import { capabilityForProfile } from '@/agent/capability.js';
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { ProcessPool } from '@/bot/process-pool.js';
 import { startRunFlow } from '@/bot/run-flow.js';
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';

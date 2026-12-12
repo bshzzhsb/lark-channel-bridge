@@ -1,12 +1,11 @@
+import { AcpAdapter } from '@/agent/acp/adapter';
 import { ClaudeAdapter } from '@/agent/claude/adapter';
 import { CodexAdapter } from '@/agent/codex/adapter';
-import { HeadlessAdapter } from '@/agent/headless/adapter';
-import { type AgentAvailability,AgentPreflightError } from '@/agent/preflight';
-import { TraeAdapter } from '@/agent/trae/adapter';
+import { type AgentAvailability, AgentPreflightError } from '@/agent/preflight';
 import type { AgentAdapter } from '@/agent/types';
-import { isAgentKind, isHeadlessAgentKind, localAgents } from '@/config/agent-kinds';
+import { isAcpAgentKind, isAgentKind, localAgents } from '@/config/agent-kinds';
 import type { AppPaths } from '@/config/app-paths';
-import type { AgentKind, ProfileConfig } from '@/config/profile-schema';
+import type { AgentKind, ProfileConfig } from '@/config/profile/schema';
 
 import type { AcquiredRuntimeLock } from './locks';
 
@@ -37,16 +36,19 @@ export function createRuntimeAgent(
             : {}),
         }
       : undefined;
-  if (isHeadlessAgentKind(profileConfig.agentKind)) {
+  if (isAcpAgentKind(profileConfig.agentKind)) {
     const kind = profileConfig.agentKind;
     const binary = profileConfig[kind]?.binaryPath;
     if (!binary) throw new Error(`${kind} profile requires ${kind}.binaryPath`);
-    return new HeadlessAdapter(kind, { binary, larkChannel });
+
+    // 仅 TRAE 支持将配置中的沙箱模式传给 ACP 服务。
+    return new AcpAdapter(kind, {
+      binary,
+      larkChannel,
+      sandbox: kind === 'trae' ? profileConfig.sandbox.defaultMode : undefined,
+    });
   }
-  if (profileConfig.agentKind === 'trae') {
-    if (!profileConfig.trae?.binaryPath) throw new Error('trae profile requires trae.binaryPath');
-    return new TraeAdapter({ binary: profileConfig.trae.binaryPath, sandbox: profileConfig.sandbox.defaultMode, larkChannel });
-  }
+
   if (profileConfig.agentKind === 'codex') {
     const codex = profileConfig.codex;
     if (!codex?.binaryPath) {

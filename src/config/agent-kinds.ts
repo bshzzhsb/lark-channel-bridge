@@ -7,14 +7,19 @@ export const localAgents = {
 } as const;
 
 export type AgentKind = keyof typeof localAgents;
-export type HeadlessAgentKind = 'doubao' | 'agy';
+export type AcpAgentKind = 'trae' | 'doubao' | 'agy';
 export const agentKinds = Object.keys(localAgents) as AgentKind[];
 
 export function isAgentKind(value: unknown): value is AgentKind {
   return typeof value === 'string' && Object.hasOwn(localAgents, value);
 }
 
-export function isHeadlessAgentKind(value: AgentKind): value is HeadlessAgentKind {
+export function isAcpAgentKind(value: AgentKind): value is AcpAgentKind {
+  return value === 'trae' || value === 'doubao' || value === 'agy';
+}
+
+// 同样使用 ACP 的 TRAE 支持沙箱，不能按协议统一要求 full。
+export function requiresFullAccess(value: AgentKind): boolean {
   return value === 'doubao' || value === 'agy';
 }
 

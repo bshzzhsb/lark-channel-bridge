@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { MEETING_DEFAULTS } from '@/config/profile-schema';
+import { MEETING_DEFAULTS } from '@/config/profile/schema';
 import type { VcRequestClient } from '@/meeting/api';
 import { MeetingManager, VC_BOT_EVENTS } from '@/meeting/manager';
 

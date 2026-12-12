@@ -9,7 +9,7 @@ const { summarizeEndedMeeting, resolveSummaryTarget } = await import(
 );
 const { MeetingSession } = await import('@/meeting/session');
 const { MEETING_DEFAULTS, createDefaultProfileConfig } = await import(
-  '@/config/profile-schema'
+  '@/config/profile/schema'
 );
 
 /** A real ProfileConfig — capability resolution reads more than `agentKind`. */
@@ -22,7 +22,7 @@ function profileConfig(meeting: MeetingConfig) {
   return pc;
 }
 
-import type { MeetingConfig } from '@/config/profile-schema';
+import type { MeetingConfig } from '@/config/profile/schema';
 import type { VcRequestClient } from '@/meeting/api';
 
 const noopClient: VcRequestClient = { request: vi.fn(async () => ({ code: 0, data: {} }) as never) };

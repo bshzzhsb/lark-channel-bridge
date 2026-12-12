@@ -12,8 +12,8 @@ import { getSecret, listSecretIds } from '@/config/keystore';
 import {
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
-import { runtimeProfileConfig } from '@/config/profile-store';
+} from '@/config/profile/schema';
+import { runtimeProfileConfig } from '@/config/profile/store';
 import { getMessageReplyMode, getRequireMentionInGroup, secretKeyForApp } from '@/config/schema';
 import { SessionStore } from '@/session/store';
 import { WorkspaceStore } from '@/workspace/store';

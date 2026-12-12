@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
-import { log } from '@/core/logger.js';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
+import { log } from '@/core/logger';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 
@@ -83,7 +83,7 @@ afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
 
-describe('markdown stream startup failures', () => {
+describe('markdown stream startup failures / stream initialization', () => {
   it('does not leave the IM queue blocked when the agent exits before stream producer starts', async () => {
     const h = await createHarness();
     await startTestBridge(h);
@@ -174,7 +174,9 @@ describe('markdown stream startup failures', () => {
       ),
     );
   }, 10_000);
+});
 
+describe('markdown stream startup failures / fallback notices', () => {
   it('sends one dedicated non-streaming final reply after progress completes', async () => {
     const visibleProgress: string[] = [];
     const h = await createHarness({
@@ -295,7 +297,9 @@ describe('markdown stream startup failures', () => {
 
     expect(h.channel.sent).toHaveLength(0);
   });
+});
 
+describe('markdown stream startup failures / final delivery', () => {
   it('renders nothing in a progress stream it already gave up on', async () => {
     // If the stream is still not producing after the grace window we do reply
     // without it — but the stream must then stay empty, or the answer shows up
@@ -327,7 +331,6 @@ describe('markdown stream startup failures', () => {
     expect(h.channel.sent).toHaveLength(1);
     expect(setContent).not.toHaveBeenCalled();
   }, 15_000);
-
   it('still sends the final reply when the progress stream fails at completion', async () => {
     const fail = vi.spyOn(log, 'fail').mockImplementation(() => {});
     const h = await createHarness({
@@ -429,7 +432,7 @@ describe('markdown stream startup failures', () => {
     expect(finalJson).not.toContain('progress update');
     expect(h.channel.sent[0]?.options).toMatchObject({ replyTo: 'om_card_final' });
   });
-});
+  });
 
 async function createHarness(options: {
   reactionCreate?: () => Promise<{ data: { reaction_id: string } }>;

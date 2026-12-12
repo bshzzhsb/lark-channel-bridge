@@ -42,6 +42,8 @@ export interface ConfigView {
   agentKind: AgentKind;
   mode: ProfileMode;
   model: string;
+  reasoningEffort?: string;
+  agentOptions?: Record<string,string>;
   messageReply: MessageReply;
   dmReplyPlacement: ReplyPlacement;
   groupReplyPlacement: ReplyPlacement;

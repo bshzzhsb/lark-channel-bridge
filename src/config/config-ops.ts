@@ -5,13 +5,13 @@ import { applyLarkCliIdentityPolicy } from '@/lark-cli/identity-policy';
 
 import { resolveAppPaths } from './app-paths';
 import { setSecret } from './keystore';
-import type { ProfileAccess, ProfileConfig, ProfileMode } from './profile-schema';
+import type { ProfileAccess, ProfileConfig, ProfileMode } from './profile/schema';
 import {
   loadRootConfig,
   runtimeProfileConfig,
   saveRootConfig,
   withConfigFileLock,
-} from './profile-store';
+} from './profile/store';
 import { type AppConfig, type AppPreferences,secretKeyForApp } from './schema';
 import { saveConfig } from './store';
 

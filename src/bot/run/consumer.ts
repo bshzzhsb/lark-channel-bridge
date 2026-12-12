@@ -35,7 +35,7 @@ export async function consumeRun(input: ConsumeRunInput): Promise<RunState> {
 
       if (event.type === 'system' || event.type === 'done') recordSession(event);
 
-      if (event.type === 'system') continue;
+      if (event.type === 'system' || event.type === 'activity' || event.type === 'message_start') continue;
 
       if (event.type === 'usage') {
         recordUsage(event);
@@ -43,6 +43,7 @@ export async function consumeRun(input: ConsumeRunInput): Promise<RunState> {
       }
 
       const next = reduce(state, event);
+      if (next === state) continue;
 
       if (next.footer !== state.footer || next.terminal !== state.terminal) {
         log.info('card', 'transition', { footer: next.footer, terminal: next.terminal });

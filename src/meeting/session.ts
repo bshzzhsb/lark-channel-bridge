@@ -1,4 +1,4 @@
-import type { MeetingConfig } from '@/config/profile-schema';
+import type { MeetingConfig } from '@/config/profile/schema';
 import { log } from '@/core/logger';
 
 import {
@@ -8,43 +8,19 @@ import {
   sendMeetingText,
   type VcRequestClient,
 } from './api';
-import { type MeetingEvent, type TranscriptEvent,unpackActivity } from './types';
+import {
+  acceptActivity,
+  type MeetingEventSourceKind,
+  type MeetingSessionDeps,
+  type MeetingSessionStatus,
+} from './session-events';
+import { type MeetingEvent, type TranscriptEvent, unpackActivity } from './types';
 
-export type MeetingEventSourceKind = 'push' | 'poll';
-
-export interface MeetingSessionStatus {
-  meetingId: string;
-  meetingNo: string;
-  topic?: string;
-  startedAt: string;
-  /** Where in-meeting content is currently coming from. */
-  source: MeetingEventSourceKind;
-  transcriptLines: number;
-  participants: number;
-  /** Pushes/polls ingested — a quick health signal for the console. */
-  ingested: number;
-  /**
-   * Count of raw activity items per `activity_event_type`, including types we
-   * don't handle (prefixed `?`). This is what distinguishes "Feishu never sent
-   * transcripts" from "it sent them and we failed to parse" — without it the
-   * only symptom is a silent zero.
-   */
-  eventCounts: Record<string, number>;
-  ended: boolean;
-}
-
-export interface MeetingSessionDeps {
-  client: VcRequestClient;
-  meetingId: string;
-  meetingNo: string;
-  topic?: string;
-  config: MeetingConfig;
-  /** Bot's own open_id, used to drop self-echo transcript lines. */
-  botOpenId?: string;
-  /** Chat that started this session — where IM answers go back to. */
-  originChatId?: string;
-  now?: () => number;
-}
+export {
+  type MeetingEventSourceKind,
+  type MeetingSessionStatus,
+  type MeetingSessionDeps,
+} from './session-events';
 
 /**
  * One live meeting. Owns the transcript buffer, de-duplication and the
@@ -148,26 +124,11 @@ export class MeetingSession {
    */
   ingest(item: RawActivityItem): void {
     if (this.ended) return;
-    // Push and poll deliver the *same* content by design (poll is the gap-fill
-    // lane), so every item can arrive twice. `event_id` is the intended dedup
-    // key, but it isn't always present — without a fallback a duplicate chat
-    // event fires a second agent run, which then gets rejected as
-    // "another run is already active" and looks like a phantom stuck task.
-    const eventId = item.event_id ?? contentDedupKey(item);
-    if (eventId) {
-      if (this.seenEvents.has(eventId)) return;
-      this.seenEvents.add(eventId);
-      // Bound the dedup set; meetings are long-lived and ids never repeat once
-      // they've scrolled far enough out of the window.
-      if (this.seenEvents.size > 5000) {
-        for (const id of this.seenEvents) {
-          this.seenEvents.delete(id);
-          if (this.seenEvents.size <= 4000) break;
-        }
-      }
-    }
+    if (!acceptActivity(this.seenEvents, item)) return;
+
     this.ingested += 1;
-    const rawType = item.activity_event_type ?? (item as { event_type?: string }).event_type ?? 'unknown';
+    const rawType =
+      item.activity_event_type ?? (item as { event_type?: string }).event_type ?? 'unknown';
     const events = unpackActivity(item, this.botOpenId);
     // An item that yields nothing is either an unhandled type or a shape we
     // failed to read; mark it with `?` so the console shows it instead of
@@ -323,32 +284,4 @@ export class MeetingSession {
     this.stopTimers();
     this.handlers.clear();
   }
-}
-
-/**
- * Stable key for an activity item that carries no `event_id`. Built from the
- * type plus the identity-bearing fields of its items, so the same event
- * arriving over both lanes collapses to one.
- */
-function contentDedupKey(item: RawActivityItem): string | undefined {
-  const type = item.activity_event_type ?? (item as { event_type?: string }).event_type;
-  if (!type) return undefined;
-  const payload = item as Record<string, unknown>;
-  const nested = (payload.payload && typeof payload.payload === 'object' ? payload.payload : {}) as Record<string, unknown>;
-  const arr = Object.entries({ ...payload, ...nested }).find(
-    ([k, v]) => k.endsWith('_items') && Array.isArray(v),
-  )?.[1] as unknown[] | undefined;
-  if (!arr || arr.length === 0) return undefined;
-  const parts = arr.map((entry) => {
-    const it = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
-    // sentence_id / content identify a transcript line or chat message; the
-    // timestamp disambiguates repeated identical text.
-    return [
-      it.sentence_id ?? it.message_id ?? '',
-      it.content ?? it.text ?? '',
-      it.start_time_ms ?? it.create_time ?? it.time ?? '',
-      it.open_id ?? (it.sender as { open_id?: string } | undefined)?.open_id ?? '',
-    ].join('|');
-  });
-  return `${type}#${parts.join('~')}`;
 }

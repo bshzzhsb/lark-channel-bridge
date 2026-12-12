@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { configFormCard, type ConfigFormOpts } from '@/card/config-card';
+import { configFormCard, type ConfigFormOpts } from '@/card/config';
 
 const base: ConfigFormOpts = {
   agentKind: 'claude',
@@ -41,4 +41,23 @@ describe('configFormCard console URL', () => {
     expect(card).toContain('私聊回复位置');
     expect(card).toContain('普通群回复位置');
   });
+});
+
+it('disables new model IDs for an empty ACP catalog while preserving saved settings', () => {
+  const discovery = {
+    protocol: 'acp' as const,
+    models: [],
+    options: [],
+    imageInput: false,
+    sessionResume: false,
+    sessionList: false,
+    sessionFork: false,
+  };
+  const card = JSON.stringify(configFormCard({ ...base, agentKind: 'trae', discovery }));
+  expect(card).toContain('ACP 未返回模型列表');
+  expect(card).not.toContain('"name":"model"');
+
+  const saved = JSON.stringify(configFormCard({ ...base, agentKind: 'trae', discovery, model: 'beta' }));
+  expect(saved).toContain('"initial_option":"beta"');
+  expect(saved).not.toContain('custom_model');
 });

@@ -26,7 +26,7 @@ describe('Claude local session history', () => {
       const actual = await vi.importActual<typeof import('node:os')>('node:os');
       return { ...actual, homedir: () => home };
     });
-    const { listRecentSessions } = await import('@/session/history.js');
+    const { listRecentSessions } = await import('@/session/history/claude');
 
     const cwd = '/Users/example/.lark-channel-workspaces/claude/default_open.sdks';
     const projectDir = join(
@@ -61,7 +61,7 @@ describe('Claude local session history', () => {
       const actual = await vi.importActual<typeof import('node:os')>('node:os');
       return { ...actual, homedir: () => home };
     });
-    const { listRecentSessions } = await import('@/session/history.js');
+    const { listRecentSessions } = await import('@/session/history/claude');
 
     const cwd = '/repo';
     const projectDir = join(home, '.claude', 'projects', '-repo');

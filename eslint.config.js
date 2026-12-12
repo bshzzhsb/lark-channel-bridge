@@ -31,6 +31,12 @@ export default [
       'simple-import-sort': simpleImportSort,
     },
     rules: {
+      'max-lines-per-function': ['warn', {
+        max: 200,
+        skipBlankLines: true,
+        skipComments: true,
+        IIFEs: true,
+      }],
       'unused-imports/no-unused-imports': 'error',
       'simple-import-sort/imports': ['error', {
         groups: [

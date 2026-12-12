@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { MEETING_DEFAULTS, type MeetingConfig } from '@/config/profile-schema';
+import { MEETING_DEFAULTS, type MeetingConfig } from '@/config/profile/schema';
 import type { RawActivityItem, VcRequestClient } from '@/meeting/api';
 import { matchTrigger, triggerPrefixes } from '@/meeting/orchestrator';
 import { MeetingSession } from '@/meeting/session';

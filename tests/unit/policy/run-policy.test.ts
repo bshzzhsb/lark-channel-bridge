@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { claudeCapability, codexCapability } from '@/agent/capability';
+import { capabilityForProfile,claudeCapability } from '@/agent/capability';
 import type { AccessMode } from '@/config/permissions';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import {
   evaluateRunPolicy,
   type RunPolicyInput,
@@ -72,7 +72,7 @@ describe('run policy', () => {
           permissions: { defaultAccess: 'workspace', maxAccess: 'workspace' },
         }),
       }),
-      capability: codexCapability(
+      capability: capabilityForProfile(
         profile({
           agentKind: 'codex',
           permissions: { defaultAccess: 'read-only', maxAccess: 'read-only' },

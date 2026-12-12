@@ -1,24 +1,25 @@
 import type { LarkChannel, NormalizedMessage } from '@larksuite/channel';
 
 import { modelLabel, normalizeModelSelection, resolveModelArg } from '@/agent/models';
-import {
-  type AgentRunContextMessage,
-  type BridgePromptContext,
-  type BridgePromptInteractiveCard,
-  type BridgePromptMention,
-  type BridgePromptQuotedMessage,
-  type BridgePromptTopicMessage,
-  buildAgentPrompt,
-} from '@/agent/prompt';
-import type { ChatMode } from '@/bot/chat-mode-cache';
+import { type AgentRunContextMessage, buildAgentPrompt } from '@/agent/prompt';
 import { fetchQuotedContext, fetchTopicContext, type QuotedContext } from '@/bot/quote';
 import type { Controls } from '@/commands';
 import { log } from '@/core/logger';
 import { toPromptAttachment } from '@/media/attachment';
-import type { LocalAttachment,MediaCache } from '@/media/cache';
+import type { LocalAttachment, MediaCache } from '@/media/cache';
 import type { SessionCatalog } from '@/session/catalog';
 import type { SessionStore } from '@/session/store';
 
+import {
+  buildPromptContext,
+  isDefined,
+  replyQuoteTargetForMessage,
+  senderAnnotation,
+  stripAttachmentRefs,
+  toPromptInteractiveCard,
+  toPromptQuote,
+  toPromptTopicMessage,
+} from './prompt-context';
 import type { ImRunRequest } from './types';
 
 const BRIDGE_AGENT_INSTRUCTIONS = [
@@ -50,7 +51,11 @@ export function createImPromptPreparer(deps: ImPromptDeps) {
 
     const topicContext = await resolveTopicHistory(deps, request, batchIds, quotes);
 
-    const excluded = new Set([...batchIds, ...quotes.map((q) => q.messageId), ...topicContext.map((q) => q.messageId)]);
+    const excluded = new Set([
+      ...batchIds,
+      ...quotes.map((q) => q.messageId),
+      ...topicContext.map((q) => q.messageId),
+    ]);
     const contextMessages = (runOptions?.contextMessages ?? []).filter((message) => {
       if (excluded.has(message.messageId)) return false;
 
@@ -61,16 +66,29 @@ export function createImPromptPreparer(deps: ImPromptDeps) {
     const model = resolveModelInstructions(controls, lastRunModelByScope, scope);
     const { requestedModel, modelSwitched, modelSelection } = model;
     const extraInstructions = [...(model.extraInstructions ?? []), ...(runOptions?.instructions ?? [])];
-    const prompt = runOptions?.prompt !== undefined
-      ? [...(extraInstructions ?? []), contextMessages.length > 0
-        ? buildAgentPrompt({
-          context: buildPromptContext(batch, batch[0]!, channel.botIdentity),
-          contextMessages, userInput: runOptions.prompt,
-        }) : runOptions.prompt].filter(Boolean).join('\n\n')
-      : buildPrompt({
-        batch, attachments, quotes, topicContext, contextMessages,
-        botIdentity: channel.botIdentity, extraInstructions
-      });
+    const prompt =
+      runOptions?.prompt !== undefined
+        ? [
+            ...(extraInstructions ?? []),
+            contextMessages.length > 0
+              ? buildAgentPrompt({
+                  context: buildPromptContext(batch, batch[0]!, channel.botIdentity),
+                  contextMessages,
+                  userInput: runOptions.prompt,
+                })
+              : runOptions.prompt,
+          ]
+            .filter(Boolean)
+            .join('\n\n')
+        : buildPrompt({
+            batch,
+            attachments,
+            quotes,
+            topicContext,
+            contextMessages,
+            botIdentity: channel.botIdentity,
+            extraInstructions,
+          });
 
     log.info('prompt', 'built', {
       promptChars: prompt.length,
@@ -90,10 +108,11 @@ function buildPrompt(input: {
   quotes: QuotedContext[];
   topicContext: QuotedContext[];
   contextMessages: AgentRunContextMessage[];
-  botIdentity?: { openId: string; name?: string; };
+  botIdentity?: { openId: string; name?: string };
   extraInstructions?: string[];
 }): string {
-  const { batch, attachments, quotes, topicContext, contextMessages, botIdentity, extraInstructions } = input;
+  const { batch, attachments, quotes, topicContext, contextMessages, botIdentity, extraInstructions } =
+    input;
   const first = batch[0];
 
   if (!first) return '';
@@ -141,162 +160,6 @@ function buildUserInput(batch: NormalizedMessage[], attachments: LocalAttachment
       : '（对方发来一条没有正文的消息——通常是只 @ 了你的唤醒（ping）。请简短回应。）';
 }
 
-function buildPromptContext(
-  batch: NormalizedMessage[], first: NormalizedMessage,
-  botIdentity?: { openId: string; name?: string; },
-): BridgePromptContext {
-  const senderType = senderTypeOf(first);
-
-  const mentions = mergeMentions(batch);
-
-  return {
-    chatId: first.chatId,
-    chatType: first.chatType,
-    senderId: first.senderId,
-    ...(first.senderName ? { senderName: first.senderName } : {}),
-    ...(senderType ? { senderType } : {}),
-    ...(botIdentity?.openId ? { botOpenId: botIdentity.openId } : {}),
-    ...(mentions.length > 0 ? { mentions } : {}),
-    ...(first.threadId ? { threadId: first.threadId } : {}),
-    messageIds: batch.map((m) => m.messageId),
-    source: 'im',
-  };
-}
-
-/**
- * Classify the sender as human or bot from the raw Feishu event
- * (`sender.sender_type`: 'user' = human, 'app' = bot). The normalizer drops
- * this field, so read it off `msg.raw` (`includeRawEvent: true` above).
- * Unknown / missing values return undefined — omit rather than guess.
- */
-function senderTypeOf(msg: NormalizedMessage): 'user' | 'bot' | undefined {
-  const raw = msg.raw as { sender?: { sender_type?: unknown; }; } | undefined;
-  const senderType = raw?.sender?.sender_type;
-
-  if (senderType === 'user') return 'user';
-
-  if (senderType === 'app' || senderType === 'bot') return 'bot';
-
-  return undefined;
-}
-
-function senderAnnotation(msg: NormalizedMessage): string {
-  const name = msg.senderName ?? msg.senderId;
-
-  const type = senderTypeOf(msg);
-
-  return type ? `[${name} (${type})]:` : `[${name}]:`;
-}
-
-function mergeMentions(batch: NormalizedMessage[]): BridgePromptMention[] {
-  const seen = new Set<string>();
-  const out: BridgePromptMention[] = [];
-
-  for (const msg of batch) {
-    for (const mention of msg.mentions ?? []) {
-      const dedupeKey = mention.openId ?? `${mention.name ?? ''}:${mention.key}`;
-
-      if (seen.has(dedupeKey)) continue;
-
-      seen.add(dedupeKey);
-      out.push({
-        ...(mention.openId ? { openId: mention.openId } : {}),
-        ...(mention.name ? { name: mention.name } : {}),
-        ...(mention.isBot !== undefined ? { isBot: mention.isBot } : {}),
-      });
-    }
-  }
-
-  return out;
-}
-
-function replyQuoteTargetForMessage(
-  msg: NormalizedMessage,
-  mode: ChatMode,
-): string | undefined {
-  const replyTo = msg.replyToMessageId;
-
-  if (!replyTo) return undefined;
-
-  // Feishu topic messages use root_id/parent_id as the topic root anchor even
-  // for ordinary in-topic messages. Treat that as structure, not a quote.
-  if (mode === 'topic' && msg.threadId && msg.rootId && replyTo === msg.rootId) {
-    return undefined;
-  }
-
-  return replyTo;
-}
-
-function stripAttachmentRefs(text: string, fileKeys: string[]): string {
-  if (!text || fileKeys.length === 0) return text;
-
-  let out = text;
-
-  for (const key of fileKeys) {
-    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-    out = out.replace(new RegExp(`!?\\[[^\\]]*\\]\\(${escaped}\\)`, 'g'), '');
-    out = out.replace(
-      new RegExp(
-        `<\\s*(?:file|image|img|audio|video|media|folder)\\b[^>]*\\bkey\\s*=\\s*["']${escaped}["'][^>]*>`,
-        'gi',
-      ),
-      '',
-    );
-  }
-
-  return out.replace(/\n{3,}/g, '\n\n');
-}
-
-function toPromptQuote(q: QuotedContext): BridgePromptQuotedMessage {
-  return {
-    messageId: q.messageId,
-    senderId: q.senderId,
-    ...(q.senderName ? { senderName: q.senderName } : {}),
-    ...(q.createdAt ? { createdAt: q.createdAt } : {}),
-    rawContentType: q.rawContentType,
-    content: q.content,
-  };
-}
-
-function toPromptTopicMessage(q: QuotedContext): BridgePromptTopicMessage {
-  return {
-    messageId: q.messageId,
-    senderId: q.senderId,
-    ...(q.senderName ? { senderName: q.senderName } : {}),
-    ...(q.senderType ? { senderType: q.senderType } : {}),
-    ...(q.createdAt ? { createdAt: q.createdAt } : {}),
-    rawContentType: q.rawContentType,
-    content: q.content,
-  };
-}
-
-function toPromptInteractiveCard(m: NormalizedMessage): BridgePromptInteractiveCard | undefined {
-  if (m.rawContentType !== 'interactive') return undefined;
-
-  const rawContent = (m.raw as { message?: { content?: unknown; }; } | undefined)
-    ?.message?.content;
-
-  if (typeof rawContent !== 'string' || rawContent.length === 0) return undefined;
-
-  return {
-    messageId: m.messageId,
-    content: parseJsonOrRaw(rawContent),
-  };
-}
-
-function parseJsonOrRaw(input: string): unknown {
-  try {
-    return JSON.parse(input) as unknown;
-  } catch {
-    return input;
-  }
-}
-
-function isDefined<T>(value: T | undefined): value is T {
-  return value !== undefined;
-}
-
 async function resolveAttachments(deps: ImPromptDeps, request: ImRunRequest) {
   const { media, controls } = deps;
   const { batch, runOptions } = request;
@@ -304,9 +167,10 @@ async function resolveAttachments(deps: ImPromptDeps, request: ImRunRequest) {
   const resourceItems = batch.flatMap((m) =>
     m.resources.map((r) => ({ messageId: m.messageId, resource: r })),
   );
-  const attachments = runOptions?.prompt === undefined
-    ? await media.resolve(resourceItems, controls.profileConfig.attachments)
-    : [];
+  const attachments =
+    runOptions?.prompt === undefined
+      ? await media.resolve(resourceItems, controls.profileConfig.attachments)
+      : [];
 
   if (attachments.length > 0) {
     log.info('media', 'resolved', { count: attachments.length });
@@ -328,15 +192,16 @@ async function resolveAttachments(deps: ImPromptDeps, request: ImRunRequest) {
 
 async function resolveQuotes(channel: LarkChannel, request: ImRunRequest, batchIds: Set<string>) {
   const { batch, mode, runOptions } = request;
-  const quoteTargets = runOptions?.prompt !== undefined
-    ? []
-    : [
-      ...new Set(
-        batch
-          .map((m) => replyQuoteTargetForMessage(m, mode))
-          .filter((id): id is string => Boolean(id) && !batchIds.has(id!)),
-      ),
-    ];
+  const quoteTargets =
+    runOptions?.prompt !== undefined
+      ? []
+      : [
+          ...new Set(
+            batch
+              .map((m) => replyQuoteTargetForMessage(m, mode))
+              .filter((id): id is string => Boolean(id) && !batchIds.has(id!)),
+          ),
+        ];
   const quotes: QuotedContext[] = [];
 
   for (const targetId of quoteTargets) {
@@ -356,15 +221,20 @@ async function resolveQuotes(channel: LarkChannel, request: ImRunRequest, batchI
 }
 
 async function resolveTopicHistory(
-  deps: ImPromptDeps, request: ImRunRequest, batchIds: Set<string>, quotes: QuotedContext[],
+  deps: ImPromptDeps,
+  request: ImRunRequest,
+  batchIds: Set<string>,
+  quotes: QuotedContext[],
 ) {
   const { channel, sessions, sessionCatalog } = deps;
   const { batch, scope, mode, runOptions } = request;
   const threadId = batch[0]?.threadId;
   let topicContext: QuotedContext[] = [];
 
-  const hasTopicSession = Boolean(sessions.getRaw(scope)?.sessionId
-    || sessionCatalog?.entries().some((entry) => entry.scopeId === scope && entry.status === 'active'));
+  const hasTopicSession = Boolean(
+    sessions.getRaw(scope)?.sessionId ||
+      sessionCatalog?.entries().some((entry) => entry.scopeId === scope && entry.status === 'active'),
+  );
 
   if (runOptions?.prompt === undefined && mode === 'topic' && threadId && !hasTopicSession) {
     const exclude = new Set(batchIds);
@@ -392,7 +262,9 @@ async function resolveTopicHistory(
 }
 
 function resolveModelInstructions(
-  controls: Controls, lastRunModelByScope: Map<string, string>, scope: string,
+  controls: Controls,
+  lastRunModelByScope: Map<string, string>,
+  scope: string,
 ) {
   const agentKind = controls.profileConfig.agentKind;
   const modelPref = controls.profileConfig.preferences.model;
@@ -408,9 +280,9 @@ function resolveModelInstructions(
 
   const extraInstructions = modelSwitched
     ? [
-      `用户刚把本会话使用的模型切换为「${modelLabel(agentKind, modelPref)}」。` +
-      '之前的对话里可能提到别的模型,请以当前模型为准;若被问到你用的是什么模型,据此回答。',
-    ]
+        `用户刚把本会话使用的模型切换为「${modelLabel(agentKind, modelPref)}」。` +
+          '之前的对话里可能提到别的模型,请以当前模型为准;若被问到你用的是什么模型,据此回答。',
+      ]
     : undefined;
 
   return { requestedModel, extraInstructions, modelSwitched, modelSelection };

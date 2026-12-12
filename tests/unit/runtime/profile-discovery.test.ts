@@ -8,8 +8,8 @@ import {
   type AgentKind,
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
-import { listAllProfiles } from '@/runtime/profile-discovery';
+} from '@/config/profile/schema';
+import { listAllProfiles } from '@/runtime/profile/discovery';
 
 const roots: string[] = [];
 

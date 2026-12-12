@@ -92,6 +92,7 @@ export class ChannelConnection implements BridgeChannel {
     ]);
 
     // Flush after agent stop requests have settled, rather than racing them.
+    await this.deps.agent.dispose?.();
     await this.flushStores();
 
     for (const [index, result] of results.entries()) {

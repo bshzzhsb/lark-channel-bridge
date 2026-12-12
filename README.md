@@ -28,6 +28,24 @@ For a product walkthrough, see the [Feishu document](https://larkcommunity.feish
   - Antigravity CLI: run `agy` and sign in after [installing Antigravity CLI](https://antigravity.google/docs/cli/headless/).
 - A Feishu / Lark **PersonalAgent** app. The first-run QR wizard can create and bind one for you.
 
+## Models and reasoning
+
+The web console and Feishu `/config` share per-profile settings. Select a model, then refresh its options in the Feishu form to see supported reasoning levels and speed settings. The web console refreshes automatically. A custom model ID takes precedence. Choose the default to clear an override. Changes apply on the next turn. Discovery is cached for five minutes and may create an empty ACP session. If a refresh fails, the UI labels cached results. Changes to reasoning effort or speed require valid model data. Expired results are for display only.
+
+| Agent | Runtime | Discovery |
+| --- | --- | --- |
+| Codex | `codex app-server` | `model/list`, service tiers and account limits |
+| Claude Code | Claude Agent SDK with local `claude` | `supportedModels()` with SDK-compatible authentication |
+| TRAE | `traecli acp serve` | ACP |
+| Antigravity | `agy acp` | ACP |
+| Doubao | `doubao acp serve` | ACP |
+
+ACP uses the session’s model options or the legacy `models.availableModels` list. If both are empty, the bridge waits up to five seconds for a configuration update. The agent default remains available without a model list.
+
+Check that the installed CLI supports its entry point before upgrading. Codex App Server cannot skip existing user configuration or rules files. The bridge blocks startup when it detects a conflict with the profile’s ignore settings. Use an isolated Codex home or review the rules before changing those settings.
+
+Run `/doctor` to see the protocol, model and effort settings. A model list alone does not verify login. Use `/new` if a legacy session cannot be restored. In chat, the requester or an administrator can grant one-time permission for tool requests. Unanswered requests expire after 120 seconds. Operations already allowed by the CLI do not prompt. Requests without an interactive approval channel are denied.
+
 ## Install
 
 ```bash

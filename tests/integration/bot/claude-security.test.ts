@@ -8,7 +8,7 @@ import { CallbackAuth } from '@/card/callback-auth.js';
 import { CallbackNonceStore } from '@/card/callback-store.js';
 import { handleCardAction } from '@/card/dispatcher.js';
 import type { Controls } from '@/commands/index.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 

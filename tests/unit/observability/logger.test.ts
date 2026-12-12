@@ -12,7 +12,7 @@ import {
   log,
   reportError,
   reportMetric,
-} from '@/core/logger.js';
+} from '@/core/logger';
 import { loadTelemetryAdapter } from '@/core/telemetry.js';
 import { REQUIRED_OBSERVABILITY_EVENTS } from '@/observability/events.js';
 
@@ -26,6 +26,11 @@ describe('profile logger observability', () => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
   });
 
+  describe('local logs and redaction', testLocalLogsAndRedaction);
+  describe('telemetry', testTelemetry);
+});
+
+function testLocalLogsAndRedaction() {
   it('writes profile-local bridge JSONL logs with a 30 day default retention', async () => {
     const tmp = await createTmpProfile('logger-profile-');
     cleanups.push(tmp.cleanup);
@@ -195,7 +200,9 @@ describe('profile logger observability', () => {
     expect(entry.trace.length).toBeLessThan(4200);
     expect(entry.trace).toContain('[truncated]');
   });
+}
 
+function testTelemetry() {
   it('sends sanitized events and errors to the optional telemetry adapter', async () => {
     const tmp = await createTmpProfile('logger-telemetry-redact-');
     cleanups.push(tmp.cleanup);
@@ -332,4 +339,4 @@ describe('profile logger observability', () => {
       ]),
     );
   });
-});
+}

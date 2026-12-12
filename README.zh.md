@@ -28,6 +28,24 @@
   - Antigravity CLI：[安装 Antigravity CLI](https://antigravity.google/docs/cli/headless/) 后运行 `agy` 登录。
 - 一个飞书 / Lark PersonalAgent 应用。首次启动的扫码向导可以帮你创建并绑定。
 
+## 模型与推理设置
+
+Web 管理后台和飞书 `/config` 共用每个机器人的偏好设置。选择模型后，在飞书点击“刷新所选模型的配置”获取对应的推理强度和速度选项。Web 会自动查询。选择默认值可清除覆盖，自定义 ID 优先于下拉框。保存后下一轮生效。列表缓存五分钟，查询 ACP 能力可能会创建一个空会话。刷新失败时，界面会标明缓存数据。保存新的推理强度或速度需要有效的模型配置，过期缓存仅供查看。
+
+| Agent | 运行方式 | 配置来源 |
+| --- | --- | --- |
+| Codex | `codex app-server` | `model/list`、服务档位和账户额度 |
+| Claude Code | Claude Agent SDK 和本机 `claude` | `supportedModels()`，需配置 SDK 支持的凭据 |
+| TRAE | `traecli acp serve` | ACP |
+| Antigravity | `agy acp` | ACP |
+| 豆包 | `doubao acp serve` | ACP |
+
+ACP 优先读取会话配置中的模型选项，兼容旧版 `models.availableModels`。若两者都为空，最多等待 5 秒接收配置更新。仍无列表时可使用 Agent 默认模型。
+
+升级前确认 CLI 支持上述入口。Codex App Server 无法忽略已有的用户配置或规则文件。若 Profile 要求忽略它们且检测到冲突，bridge 会阻止启动。请使用独立的 Codex Home，或审核规则后调整对应的 Profile 设置。
+
+`/doctor` 会显示协议、模型和推理设置。列出模型不等于登录成功。旧会话无法恢复时请使用 `/new`。在飞书聊天中，Agent 主动请求的工具授权由发起人或管理员单次确认，120 秒后自动拒绝。CLI 已允许的操作不会触发审批卡片。没有交互入口的请求默认拒绝。
+
 ## 安装
 
 ```bash

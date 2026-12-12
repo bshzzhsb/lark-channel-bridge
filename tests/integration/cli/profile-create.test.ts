@@ -11,8 +11,8 @@ import {
   type AgentKind,
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
-import { loadRootConfig } from '@/config/profile-store';
+} from '@/config/profile/schema';
+import { loadRootConfig } from '@/config/profile/store';
 import { secretKeyForApp } from '@/config/schema';
 
 import { writeVersionExecutable } from '../../helpers/fake-executable';

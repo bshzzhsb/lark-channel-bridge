@@ -18,6 +18,7 @@ export interface SessionCatalogIdentity {
 }
 
 export interface SessionCatalogEntry extends SessionCatalogIdentity {
+  protocol?: import('@/agent/types').AgentDiscovery['protocol'];
   key: string;
   status: SessionCatalogStatus;
   updatedAt: number;
@@ -110,6 +111,7 @@ export class SessionCatalog {
       agentId: input.agentId,
       cwdRealpath: input.cwdRealpath,
       policyFingerprint: input.policyFingerprint,
+      protocol: input.agentId==='codex'?'codex-app-server':input.agentId==='claude'?'claude-sdk':'acp',
       status: 'active',
       updatedAt: input.now ?? Date.now(),
       ...(input.sessionId ? { sessionId: input.sessionId } : {}),
@@ -225,6 +227,7 @@ function normalizeEntry(input: unknown): SessionCatalogEntry | undefined {
     return undefined;
   }
   return {
+    ...(raw.protocol==='codex-app-server'||raw.protocol==='claude-sdk'||raw.protocol==='acp'?{protocol:raw.protocol}:{}),
     key: raw.key,
     scopeId: raw.scopeId,
     agentId: raw.agentId,

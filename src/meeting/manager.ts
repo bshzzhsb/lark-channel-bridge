@@ -1,4 +1,4 @@
-import type { MeetingConfig } from '@/config/profile-schema';
+import type { MeetingConfig } from '@/config/profile/schema';
 import { log } from '@/core/logger';
 
 import { joinMeeting, type RawActivityItem, VcApiError, type VcRequestClient } from './api';

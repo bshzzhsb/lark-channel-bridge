@@ -7,13 +7,13 @@ import { join } from 'node:path';
 import { ActiveRuns } from '@/bot/active-runs';
 import { ChatModeCache } from '@/bot/chat-mode-cache';
 import { GuardManager } from '@/bot/guard';
-import { GuardStore } from '@/bot/guard-store';
+import { GuardStore } from '@/bot/guard/store';
 import { createMessageIntake } from '@/bot/im/intake';
 import { PendingQueue } from '@/bot/pending-queue';
 import { ProcessPool } from '@/bot/process-pool';
 import type { FeishuMessageItem } from '@/bot/quote';
 import type { AgentRunRequest, AgentRunResult, CommandContext, Controls } from '@/commands';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor';
 import { SessionStore } from '@/session/store';
 import { WorkspaceStore } from '@/workspace/store';
@@ -107,7 +107,7 @@ async function harness(initialState?: unknown) {
     async enable(id = 'ou_me') { await store.enable('oc_group', id); } };
 }
 
-describe('group guard', () => {
+describe('group guard / activation and cancellation', () => {
   it('acknowledges enabling only with DONE after the scan finishes', async () => {
     const h = await harness();
     const gate = deferred();
@@ -208,7 +208,9 @@ describe('group guard', () => {
     expect(h.store.enabled('oc_group')).toEqual([]);
     expect(h.runs).toEqual([]);
   });
+});
 
+describe('group guard / routing and persistence', () => {
   it('routes a non-@bot mention once, persisting only the subscription', async () => {
     const h = await harness(); await h.enable();
     await h.intake(message()); await h.intake(message()); await h.guard.flush();
@@ -302,7 +304,9 @@ describe('group guard', () => {
     expect(h.runs[0]?.resolveCompletionMentions?.()).toEqual(['ou_me', 'ou_other', 'ou_sender']);
     expect(h.pending.cancel('oc_group')).toEqual([]);
   });
+});
 
+describe('group guard / context and recipients', () => {
   it('supplies group background from before the triggering message, reusing the history snapshot', async () => {
     const h = await harness();
     h.setHistory([item('om_background', 90_000, 'ou_sender', []), item('om_question'),
@@ -401,7 +405,9 @@ describe('group guard', () => {
     await h.intake(message()); await h.guard.flush();
     expect(h.runs).toEqual([]); expect(h.addReaction).not.toHaveBeenCalled();
   });
+});
 
+describe('group guard / history and reply detection', () => {
   it('scans at most 100 historical candidates oldest first and skips direct replies by me or bot', async () => {
     const h = await harness();
     const messages = Array.from({ length: 101 }, (_, i) => item(`om_${i}`, 100_000 + i));
@@ -486,7 +492,9 @@ describe('group guard', () => {
     await h.guard.command('status', h.ctx);
     expect(h.send.mock.calls.at(-1)?.[1]).toMatchObject({ text: expect.stringContaining('已开启') });
   });
+});
 
+describe('group guard / queue cleanup', () => {
   it('holds live traffic until the history snapshot has been answered', async () => {
     const h = await harness(); h.setHistory([item('om_old')]);
     h.raw.set('om_live', item('om_live', 210_000));
@@ -544,4 +552,4 @@ describe('group guard', () => {
     other.guard.accept(message()); await other.guard.flush();
     expect(other.runs).toHaveLength(1);
   });
-});
+  });

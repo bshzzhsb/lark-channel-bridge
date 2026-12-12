@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { ActiveRuns } from '@/bot/active-runs';
 import { ProcessPool } from '@/bot/process-pool';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { closeLogger, configureLogger, flushLogger } from '@/core/logger';
 import { RunExecutor } from '@/runtime/run-executor';
 import { SessionStore } from '@/session/store';

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 
 import { ActiveRuns } from '@/bot/active-runs.js';
 import type { CommandContext, Controls } from '@/commands/index.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 
@@ -43,9 +43,9 @@ const saveGate = vi.hoisted(() => ({
   },
 }));
 
-vi.mock('@/config/profile-store.js', async (importOriginal) => {
+vi.mock('@/config/profile/store', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@/config/profile-store.js')>();
+    await importOriginal<typeof import('@/config/profile/store')>();
   return {
     ...actual,
     saveRootConfig: vi.fn(async (...args: Parameters<typeof actual.saveRootConfig>) => {
@@ -72,7 +72,7 @@ describe('access config concurrent writes', () => {
       h.run('/invite admin @Bob', { mentions: [mention('ou-bob', 'Bob')] }),
     ]);
 
-    const { loadRootConfig } = await import('@/config/profile-store.js');
+    const { loadRootConfig } = await import('@/config/profile/store');
     const root = await loadRootConfig(h.configPath);
     expect(root?.profiles.claude?.access.allowedUsers).toContain('ou-alice');
     expect(root?.profiles.claude?.access.admins).toEqual(
@@ -89,7 +89,7 @@ async function createHarness(): Promise<{
   const tmp = await createTmpProfile('access-config-race-');
   const configPath = join(tmp.root, 'config.json');
   const profileConfig = appConfig(await realpath(tmp.workspace));
-  const { createRootConfig } = await import('@/config/profile-store.js');
+  const { createRootConfig } = await import('@/config/profile/store');
   await mkdir(tmp.root, { recursive: true });
   await writeFile(configPath, `${JSON.stringify(createRootConfig('claude', profileConfig), null, 2)}\n`);
 

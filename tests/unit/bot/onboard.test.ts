@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { join } from 'node:path';
 
-import { codexCapability } from '@/agent/capability';
+import { capabilityForProfile } from '@/agent/capability';
 import { ActiveRuns } from '@/bot/active-runs';
 import { fetchOnboardSnapshot, handleOnboard } from '@/bot/onboard';
 import { ProcessPool } from '@/bot/process-pool';
@@ -26,7 +26,7 @@ afterEach(async () => {
   await Promise.all(temps.splice(0).map((tmp) => tmp.cleanup()));
 });
 
-describe('/onboard', () => {
+describe('/onboard / analysis and retries', () => {
   it('notifies the requester and the senders of evidenced assignment messages only', async () => {
     const setup = await makeContext('off', JSON.stringify({
       summary: '有两项待办', title: '完成评审和文档', tasks: [
@@ -158,7 +158,9 @@ describe('/onboard', () => {
       opts: { replyTo: 'om_command', replyInThread: true },
     });
   });
+});
 
+describe('/onboard / delivery and session ownership', () => {
   it('sends the analysis summary without COT when globally off and no task is found', async () => {
     const setup = await makeContext('off', JSON.stringify({ summary: '无待办', title: '', tasks: [] }), 'conversation');
     await handleOnboard('', setup.ctx);
@@ -263,7 +265,7 @@ describe('/onboard', () => {
         prompt: '继续讨论',
         attachments: [],
         access: canUseGroup(profileConfig, setup.ctx.controls, 'oc_group', 'ou_user'),
-        capability: codexCapability(profileConfig),
+        capability: capabilityForProfile(profileConfig),
         profileConfig,
         sessions: setup.ctx.sessions,
         sessionCatalog: catalog,
@@ -297,7 +299,9 @@ describe('/onboard', () => {
     await reset.load();
     expect(reset.getRaw(scope)?.topicRoot).toBe(true);
   });
+});
 
+describe('/onboard / snapshot context', () => {
   it('reads replies in the current topic and keeps an older pinned message', async () => {
     const setup = await makeContext('off', JSON.stringify({ summary: '', title: '', tasks: [] }));
     setup.ctx.chatMode = 'topic';
@@ -388,7 +392,7 @@ describe('/onboard', () => {
       'om_saved_result', 'om_saved_confirm', ...recentChatItems.map((item) => item.message_id),
     ]);
   });
-});
+  });
 
 function historyItem(message_id: string, sender: string, sender_type: string, text: string, create_time: string) {
   return { message_id, msg_type: 'text', body: { content: JSON.stringify({ text }) },

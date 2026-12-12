@@ -3,7 +3,7 @@ import { rm } from 'node:fs/promises';
 
 import { resolveAppPaths } from '@/config/app-paths';
 import { paths } from '@/config/paths';
-import type { RootConfig } from '@/config/profile-schema';
+import type { RootConfig } from '@/config/profile/schema';
 import {
   agentKindFromString,
   formatRootConfig,
@@ -16,12 +16,12 @@ import {
   saveRootConfig,
   withConfigFileLock,
   writeActiveProfile,
-} from '@/config/profile-store';
+} from '@/config/profile/store';
 import { resolveAppSecret } from '@/config/secret-resolver';
 import { writeFileAtomic } from '@/platform/atomic-write';
 import { acquireProfileRuntimeLock, checkRuntimeLock } from '@/runtime/locks';
-import { listAllProfiles } from '@/runtime/profile-discovery';
-import { resolveProfileRuntime } from '@/runtime/profile-runtime';
+import { resolveProfileRuntime } from '@/runtime/profile';
+import { listAllProfiles } from '@/runtime/profile/discovery';
 import { readAndPrune } from '@/runtime/registry';
 
 export interface ProfileCommandOptions {

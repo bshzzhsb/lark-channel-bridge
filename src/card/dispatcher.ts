@@ -16,6 +16,7 @@ import type { SessionCatalog } from '@/session/catalog';
 import type { SessionStore } from '@/session/store';
 import type { WorkspaceStore } from '@/workspace/store';
 
+import { decideApproval } from './approval';
 import type { CallbackAuth } from './callback-auth';
 
 /** Marker key on a button's value object that flags the cardAction as
@@ -85,6 +86,10 @@ export async function handleCardAction(deps: CardDispatchDeps): Promise<void> {
   }
 
   const cmd = typeof payload.cmd === 'string' ? payload.cmd : '';
+  if (cmd === 'approval') {
+    decideApproval(String(payload.id),deps.controls,chatId,deps.evt.messageId,operatorId,payload.allow===true);
+    return;
+  }
   if (cmd) {
     if (isSignedBridgeCallback(payload) && !verifyBridgeToken(deps, payload, scope, cmd)) {
       return;

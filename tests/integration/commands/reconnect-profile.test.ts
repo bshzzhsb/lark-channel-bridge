@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import type { AgentRun } from '@/agent/types';
 import { ActiveRuns } from '@/bot/active-runs';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store';
 import { WorkspaceStore } from '@/workspace/store';
 
@@ -49,7 +49,7 @@ describe('/reconnect profile lifecycle', () => {
 
   it('starts the replacement bridge with replacement controls before swapping globals', async () => {
     // Connect-before-disconnect reconnect now lives in the supervisor's ManagedProfile.
-    const source = await readFile(new URL('../../../src/runtime/supervisor.ts', import.meta.url), 'utf8');
+    const source = await readFile(new URL('../../../src/runtime/managed-profile.ts', import.meta.url), 'utf8');
 
     expect(source).toContain('const nextControls = this.makeControls(nextRuntime.appPaths, next, nextRuntime.profileConfig)');
     expect(source).toContain('controls: nextControls');

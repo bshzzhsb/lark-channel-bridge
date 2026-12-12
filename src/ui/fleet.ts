@@ -1,12 +1,12 @@
 import { resolveAppPaths } from '@/config/app-paths';
-import type { AgentKind } from '@/config/profile-schema';
+import type { AgentKind } from '@/config/profile/schema';
 import {
   loadRootConfig,
   saveRootConfig,
   withConfigFileLock,
   writeActiveProfile,
-} from '@/config/profile-store';
-import { listAllProfiles } from '@/runtime/profile-discovery';
+} from '@/config/profile/store';
+import { listAllProfiles } from '@/runtime/profile/discovery';
 import type { ProcessEntry } from '@/runtime/registry';
 
 import { HttpError } from './http';

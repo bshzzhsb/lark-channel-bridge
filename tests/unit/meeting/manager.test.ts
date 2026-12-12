@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { MEETING_DEFAULTS, type MeetingConfig } from '@/config/profile-schema';
+import { MEETING_DEFAULTS, type MeetingConfig } from '@/config/profile/schema';
 import { VcApiError, type VcRequestClient } from '@/meeting/api';
 import { describeMeetingError,MeetingManager, VC_BOT_EVENTS } from '@/meeting/manager';
 

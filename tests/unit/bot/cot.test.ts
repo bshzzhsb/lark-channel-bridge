@@ -24,6 +24,10 @@ describe('COT event mapping', () => {
     ]), publisher, { detail: 'brief' });
 
     const eventTypes = client.events.map((event) => event.event_type);
+    const steps = (type: string) => client.events
+      .filter(event => event.event_type === type)
+      .map(event => JSON.parse(event.content).stepId);
+    expect(steps('STEP_FINISHED')).toEqual(steps('STEP_STARTED'));
     expect(eventTypes).toContain('TEXT_MESSAGE_START');
     expect(eventTypes).toContain('TEXT_MESSAGE_CONTENT');
     expect(eventTypes).toContain('TEXT_MESSAGE_END');
@@ -34,7 +38,7 @@ describe('COT event mapping', () => {
     const textDeltas = client.events
       .filter((event) => event.event_type === 'TEXT_MESSAGE_CONTENT')
       .map((event) => JSON.parse(event.content).delta);
-    expect(textDeltas).toEqual(['我会先生成图片。', '图片已经生成。']);
+    expect(textDeltas).toEqual(['我会先生成图片。']);
 
     const toolResult = client.events.find((event) => event.event_type === 'TOOL_CALL_RESULT');
     expect(JSON.parse(toolResult?.content ?? '{}').content).toContain('command_execution');
@@ -62,18 +66,21 @@ describe('COT event mapping', () => {
     expect(JSON.parse(result?.content ?? '{}').content).toBe('workspace');
   });
 
-  it('derives final answer state from text blocks only', () => {
+  it('only sends the resolved answer, never progress blocks on an interrupted turn', () => {
     const state: RunState = {
       blocks: [
         { kind: 'tool', tool: { id: 'tool', name: 'command_execution', input: {}, status: 'done' } },
-        { kind: 'text', content: 'final', streaming: false },
+        { kind: 'text', content: 'checking', streaming: false },
       ],
       reasoning: { content: 'hidden', active: true },
       footer: 'streaming',
       terminal: 'done',
     };
 
-    expect(finalAnswerOnlyState(state)).toMatchObject({
+    expect(finalAnswerOnlyState({ ...state, terminal: 'interrupted' })).toMatchObject({
+      blocks: [], terminal: 'interrupted',
+    });
+    expect(finalAnswerOnlyState({ ...state, finalText: 'final' })).toMatchObject({
       blocks: [{ kind: 'text', content: 'final' }],
       reasoning: { content: '', active: false },
       footer: null,

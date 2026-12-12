@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 

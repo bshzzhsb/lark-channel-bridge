@@ -1,8 +1,7 @@
 import { type AgentCapability, usesThreadSessions } from '@/agent/capability';
 import { resolveModelArg } from '@/agent/models';
 import type { AgentEvent } from '@/agent/types';
-import { isHeadlessAgentKind } from '@/config/agent-kinds';
-import type { ProfileConfig } from '@/config/profile-schema';
+import type { ProfileConfig } from '@/config/profile/schema';
 import type { AccessDecision } from '@/policy/access';
 import {
   type AgentAttachment,
@@ -23,6 +22,7 @@ import type { SessionStore } from '@/session/store';
 import type { WorkspaceStore } from '@/workspace/store';
 
 export interface StartRunFlowInput {
+  approve?: import('@/agent/types').Approval;
   scopeId: string;
   scope: ScopeContext;
   prompt: string;
@@ -144,17 +144,17 @@ export async function startRunFlow(input: StartRunFlowInput): Promise<StartRunFl
       policy,
       sessionId,
       threadId,
+      reasoningEffort: input.profileConfig.preferences.reasoningEffort,
+      agentOptions: input.profileConfig.preferences.agentOptions,
+      approve: input.approve,
       model: resolveModelArg(
         input.profileConfig.agentKind,
         input.profileConfig.preferences.model,
       ),
-      images:
-        usesThreadSessions(input.capability.agentId) && !isHeadlessAgentKind(input.capability.agentId)
-          ? policy.attachments
-              .filter((attachment) => attachment.kind === 'image' && attachment.decision === 'accepted')
-              .map((attachment) => attachment.path)
-              .filter((path): path is string => Boolean(path))
-          : undefined,
+      images: policy.attachments
+        .filter(attachment => attachment.kind === 'image' && attachment.decision === 'accepted')
+        .map(attachment => attachment.path)
+        .filter((path): path is string => Boolean(path)),
       stopGraceMs: input.stopGraceMs,
       observability: input.observability,
     });

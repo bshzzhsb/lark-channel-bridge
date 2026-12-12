@@ -1,4 +1,4 @@
-import type { ProfileConfig } from '@/config/profile-schema';
+import type { ProfileConfig } from '@/config/profile/schema';
 import { type AppConfig,getRequireMentionInGroup } from '@/config/schema';
 export { accessPolicyDigest } from './fingerprint';
 

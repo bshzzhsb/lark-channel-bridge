@@ -5,7 +5,7 @@ import { realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { AgentEvent } from '@/agent/types.js';
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 
@@ -74,7 +74,7 @@ afterEach(async () => {
   await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
 });
 
-describe('topic message quote handling', () => {
+describe('topic message quote handling / thread routing', () => {
   it('switches direct-message placement live without changing message rendering', async () => {
     const h = await createHarness({ chatMode: 'group' });
     h.agent.setEvents([
@@ -226,7 +226,9 @@ describe('topic message quote handling', () => {
       replyInThread: true,
     });
   });
+});
 
+describe('topic message quote handling / new topics', () => {
   it('creates a topic reply when a topic-group root has no recoverable threadId', async () => {
     const h = await createHarness({
       chatMode: 'topic',
@@ -388,7 +390,9 @@ describe('topic message quote handling', () => {
     const topicBlock = prompt.slice(prompt.indexOf('<topic_context>'), prompt.indexOf('</topic_context>'));
     expect(topicBlock).not.toContain('om_at_in_topic');
   });
+});
 
+describe('topic message quote handling / topic context', () => {
   it('deduplicates the root when the thread list also returns it', async () => {
     const h = await createHarness({
       threadMessages: [
@@ -590,7 +594,9 @@ describe('topic message quote handling', () => {
     const prompt = h.agent.runOptions[0]?.prompt ?? '';
     expect(prompt).not.toContain('<topic_context>');
   });
+});
 
+describe('topic message quote handling / progress and quoted replies', () => {
   it('does not open a progress stream when the agent produces no content', async () => {
     // The SDK starts a stream eagerly and finishes an empty one with its
     // "(no content)" placeholder, so a content-less run used to post a card and
@@ -714,7 +720,7 @@ describe('topic message quote handling', () => {
       expect.objectContaining({ cardContentType: 'user_card_content' }),
     );
   });
-});
+  });
 
 describe('merge_forward fetch failure', () => {
   it('skips the run and hints the user when the SDK could not fetch a merge_forward', async () => {

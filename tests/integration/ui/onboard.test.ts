@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { loadRootConfig } from '@/config/profile-store';
+import { loadRootConfig } from '@/config/profile/store';
 import { writeNewProfile } from '@/ui/onboard';
 
 import { writeFakeTrae } from '../../helpers/fake-trae';

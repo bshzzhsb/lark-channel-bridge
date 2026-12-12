@@ -3,7 +3,7 @@ import { registerApp } from '@larksuite/channel';
 import { randomBytes } from 'node:crypto';
 
 import { resolveAppPaths } from '@/config/app-paths';
-import { loadRootConfig } from '@/config/profile-store';
+import { loadRootConfig } from '@/config/profile/store';
 import type { TenantBrand } from '@/config/schema';
 import { log } from '@/core/logger';
 import { validateAppCredentials } from '@/utils/feishu-auth';

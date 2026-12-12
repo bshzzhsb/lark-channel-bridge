@@ -171,7 +171,7 @@ describe('registry and runtime lock integration', () => {
 
   it('keeps registry locking realpath-safe and separate from PID probing', async () => {
     const [registrySource, lockSource] = await Promise.all([
-      readFile(join(process.cwd(), 'src/runtime/registry.ts'), 'utf8'),
+      readFile(join(process.cwd(), 'src/runtime/registry-file.ts'), 'utf8'),
       readFile(join(process.cwd(), 'src/runtime/locks.ts'), 'utf8'),
     ]);
 

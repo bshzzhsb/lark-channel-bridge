@@ -9,14 +9,14 @@ import type { ChatModeCache } from '@/bot/chat-mode-cache.js';
 import { PendingQueue } from '@/bot/pending-queue.js';
 import { handleCardAction } from '@/card/dispatcher.js';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index.js';
-import { isHeadlessAgentKind, localAgents } from '@/config/agent-kinds.js';
-import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { isAcpAgentKind, localAgents } from '@/config/agent-kinds.js';
+import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { canUseDm } from '@/policy/access.js';
 import { evaluateRunPolicy } from '@/policy/run-policy.js';
 import { resolveWorkingDirectory } from '@/policy/workspace.js';
 import { SessionCatalog, type SessionCatalogIdentity } from '@/session/catalog.js';
-import type { CodexThreadHistoryEntry } from '@/session/codex-history.js';
-import type { SessionSummary } from '@/session/history.js';
+import type { SessionSummary } from '@/session/history/claude';
+import type { CodexThreadHistoryEntry } from '@/session/history/codex';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 
@@ -47,6 +47,12 @@ describe('agent-aware resume commands', () => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
   });
 
+  describe('session selection', testSessionSelection);
+  describe('history filtering', testHistoryFiltering);
+  describe('native agent history', testNativeAgentHistory);
+});
+
+function testSessionSelection() {
   it('archives only the current catalog entry when starting a new conversation', async () => {
     const h = await createHarness('claude');
     h.catalog.upsertActive({ ...h.identity, sessionId: 'sess-current', now: 1000 });
@@ -141,7 +147,9 @@ describe('agent-aware resume commands', () => {
     expect(h.catalog.activeFor(h.identity)).toBeUndefined();
     expect(h.sessions.getRaw('chat-1')).toBeUndefined();
   });
+}
 
+function testHistoryFiltering() {
   it('falls back to an audit-safe reply when resume confirmation is rejected', async () => {
     const h = await createHarness('codex');
     h.catalog.upsertActive({ ...h.identity, threadId: 'thread-current', now: 1000 });
@@ -229,7 +237,9 @@ describe('agent-aware resume commands', () => {
     expect(h.sessions.getRaw('chat-1')).toBeUndefined();
     expect(lastMarkdown(h.channel)).toContain('已完成');
   });
+}
 
+function testNativeAgentHistory() {
   it('resumes a Codex history selection from the card button callback', async () => {
     const h = await createHarness('codex');
     h.codexHistory.push(codexThread('thread-alpha-secret', 'alpha prompt', 1_700_000_100_000));
@@ -277,7 +287,6 @@ describe('agent-aware resume commands', () => {
     expect(status).not.toContain('未建立');
   });
 
-
   it('keeps TRAE history and catalog entries separate from Codex', async () => {
     const h = await createHarness('trae');
     h.codexHistory.push(codexThread('trae-thread', 'TRAE prompt', Date.now()));
@@ -301,7 +310,7 @@ describe('agent-aware resume commands', () => {
 
     expect(lastMarkdown(h.channel)).toContain('请先使用 /cd');
   });
-});
+}
 
 async function createHarness(
   agentKind: AgentKind,
@@ -454,8 +463,7 @@ function appConfig(agentKind: AgentKind): ProfileConfig {
     accounts: { app: { id: 'app-id', secret: 'secret', tenant: 'feishu' } },
     access: { admins: ['ou-user'] },
     ...(agentKind === 'codex' ? { codex: { binaryPath: '/usr/local/bin/codex' } } : {}),
-    ...(agentKind === 'trae' ? { trae: { binaryPath: '/usr/local/bin/traecli' } } : {}),
-    ...(isHeadlessAgentKind(agentKind) ? { [agentKind]: { binaryPath: `/usr/local/bin/${agentKind}` } } : {}),
+    ...(isAcpAgentKind(agentKind) ? { [agentKind]: { binaryPath: `/usr/local/bin/${localAgents[agentKind].binary}` } } : {}),
   });
 }
 
