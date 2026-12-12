@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { ProcessPool } from '@/bot/process-pool.js';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';

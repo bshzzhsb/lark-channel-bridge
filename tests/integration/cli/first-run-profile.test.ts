@@ -4,8 +4,8 @@ import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { detectInstalledAgents, resolveExecutablePath } from '@/cli/agent-detection';
-import { createBootstrapProfileConfig } from '@/cli/profile-bootstrap';
+import { detectInstalledAgents, resolveExecutablePath } from '@/agent/detection';
+import { createBootstrapProfileConfig } from '@/runtime/profile/factory';
 
 import { writeVersionExecutable } from '../../helpers/fake-executable';
 

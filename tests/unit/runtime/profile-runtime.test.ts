@@ -7,14 +7,14 @@ import { delimiter, join } from 'node:path';
 
 import { resolveAppPaths } from '@/config/app-paths';
 import { getSecret } from '@/config/keystore';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { secretKeyForApp } from '@/config/schema';
 import { legacyLarkCliSourceOverlayPaths } from '@/lark-cli/legacy-source-overlay';
 import { writeLarkCliSourceProjection } from '@/lark-cli/profile-projection';
 import {
   materializeEnvSecretForService,
   resolveProfileRuntime,
-} from '@/runtime/profile-runtime';
+} from '@/runtime/profile';
 
 import { writeVersionExecutable } from '../../helpers/fake-executable';
 
@@ -54,7 +54,7 @@ const app = {
   tenant: 'feishu' as const,
 };
 
-describe('profile runtime resolver', () => {
+describe('profile runtime resolver / initial setup', () => {
   it('recovers a crashed legacy lark-cli source overlay before loading the root config', async () => {
     const root = await tmpRoot();
     const configFile = join(root, 'config.json');
@@ -207,7 +207,9 @@ describe('profile runtime resolver', () => {
       code: 'ENOENT',
     });
   });
+});
 
+describe('profile runtime resolver / workspace and agent selection', () => {
   it('bootstraps a managed default workspace when no workspace is provided', async () => {
     const root = await tmpRoot();
 
@@ -370,7 +372,9 @@ describe('profile runtime resolver', () => {
     const workspaceRealpath = await realpath(workspace);
     expect(runtime.profileConfig.workspaces.default).toBe(workspaceRealpath);
   });
+});
 
+describe('profile runtime resolver / legacy root conversion', () => {
   it('migrates an origin-main v1 config to canonical profile permissions without stored sandbox', async () => {
     const root = await tmpRoot();
     const workspace = join(root, 'requested-workspace');
@@ -524,7 +528,9 @@ describe('profile runtime resolver', () => {
       process.env.PATH = oldPath;
     }
   });
+});
 
+describe('profile runtime resolver / workspace migration', () => {
   it('imports a valid legacy workspace when converting an explicit legacy config', async () => {
     const root = await tmpRoot();
     const workspace = join(root, 'legacy-workspace');
@@ -705,7 +711,9 @@ describe('profile runtime resolver', () => {
       expect(saved.profiles.claude).not.toHaveProperty('sandbox');
       expect(saved.profiles.claude).not.toHaveProperty('permissionSource');
   });
+});
 
+describe('profile runtime resolver / permission defaults', () => {
   it('upgrades unmarked canonical Claude workspace defaults from internal migrations', async () => {
     const root = await tmpRoot();
     const claude = createDefaultProfileConfig({
@@ -884,7 +892,9 @@ describe('profile runtime resolver', () => {
     expect(saved.profiles.claude).not.toHaveProperty('sandbox');
     expect(saved.profiles.claude).not.toHaveProperty('permissionSource');
   });
+});
 
+describe('profile runtime resolver / explicit profile settings', () => {
   it('upgrades legacy isolated Codex config even after sandbox was already upgraded', async () => {
     const root = await tmpRoot();
     const legacyCodex = createDefaultProfileConfig({
@@ -1018,7 +1028,9 @@ describe('profile runtime resolver', () => {
       resolveProfileRuntime({ config: join(root, 'config.json') }),
     ).rejects.toThrow(/profile not found/i);
   });
+});
 
+describe('profile runtime resolver / service profile secrets', () => {
   it('bootstraps an explicit missing profile into an existing v2 root config', async () => {
     const root = await tmpRoot();
     const workspace = join(root, 'workspace');
@@ -1152,7 +1164,7 @@ describe('profile runtime resolver', () => {
       LARK_CHANNEL_PROFILE: 'codex-dev',
     });
   });
-});
+  });
 
 async function tmpRoot(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'bridge-profile-runtime-'));

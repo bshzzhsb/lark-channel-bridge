@@ -3,9 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent } from '@/agent/types.js';
 import { ActiveRuns } from '@/bot/active-runs.js';
-import { handleCommentMention } from '@/bot/comments.js';
+import { handleCommentMention } from '@/bot/comments';
 import { ProcessPool } from '@/bot/process-pool.js';
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionCatalog } from '@/session/catalog.js';
 import { SessionStore } from '@/session/store.js';

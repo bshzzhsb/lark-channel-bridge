@@ -35,7 +35,7 @@ const send = (value) => process.stdout.write(JSON.stringify(value) + '\\n');
 if (args.includes('--version')) {
   console.log(options.version || 'traecli 0.212.1');
 } else if (args.includes('--help')) {
-  console.log(options.unsupportedExec ? 'Legacy command' : 'TRAE exec --json; prompt from stdin');
+  console.log(options.unsupportedExec ? 'Legacy command' : 'traecli acp serve over stdio');
 } else if (args[0] === 'app-server') {
   let acknowledged = false;
   let initialized = false;

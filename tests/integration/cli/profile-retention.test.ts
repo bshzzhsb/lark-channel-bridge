@@ -15,7 +15,7 @@ import {
   type AgentKind,
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
+} from '@/config/profile/schema';
 import { secretKeyForApp } from '@/config/schema';
 import { withProfileAndAppLocks } from '@/runtime/locks';
 import type { ProcessEntry } from '@/runtime/registry';
@@ -39,7 +39,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-describe('profile retention and export', () => {
+describe('profile retention and export / removal and archives', () => {
   it('ignores stale registry entries that are not protected by a runtime lock', async () => {
     const root = await makeRoot();
     await writeProfiles(root, 'claude', ['claude', 'codex-dev']);
@@ -166,7 +166,9 @@ describe('profile retention and export', () => {
     await expect(stat(join(root, 'profiles', 'codex-dev'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(join(root, '.trash'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
+});
 
+describe('profile retention and export / export', () => {
   it('exports profiles without secrets by default and requires --yes for secrets', async () => {
     const root = await makeRoot();
     await writeProfiles(root, 'claude', ['claude']);
@@ -289,7 +291,7 @@ describe('profile retention and export', () => {
     expect(exported.profiles.claude).not.toHaveProperty('sandbox');
     expect(exported.profiles.claude).not.toHaveProperty('permissionSource');
   });
-});
+  });
 
 async function makeRoot(): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), 'bridge-profile-retention-'));

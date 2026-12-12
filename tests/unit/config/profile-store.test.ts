@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import {
   createDefaultProfileConfig,
   type RootConfig,
-} from '@/config/profile-schema';
-import { createRootConfig, loadRootConfig, saveRootConfig } from '@/config/profile-store';
+} from '@/config/profile/schema';
+import { createRootConfig, loadRootConfig, saveRootConfig } from '@/config/profile/store';
 
 const roots: string[] = [];
 
@@ -28,7 +28,7 @@ async function tmpRoot(): Promise<string> {
   return root;
 }
 
-describe('profile store canonical serialization', () => {
+describe('profile store canonical serialization / serialization', () => {
   it('saves stored root and profile config without unknown root fields or runtime-only profile fields', async () => {
     const root = await tmpRoot();
     const configPath = join(root, 'config.json');
@@ -165,7 +165,9 @@ describe('profile store canonical serialization', () => {
       maxMode: 'workspace-write',
     });
   });
+});
 
+describe('profile store canonical serialization / profile preferences', () => {
   it('persists deployment mode across save→load round-trip', async () => {
     const root = await tmpRoot();
     const configPath = join(root, 'config.json');
@@ -260,4 +262,4 @@ describe('profile store canonical serialization', () => {
 
     expect(root.migrations?.permissionDefaultsV1).toEqual(['claude']);
   });
-});
+  });

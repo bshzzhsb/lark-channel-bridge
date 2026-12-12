@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import {
   accessPolicyDigest,
   attachmentPolicyShapeDigest,

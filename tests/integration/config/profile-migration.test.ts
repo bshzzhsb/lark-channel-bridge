@@ -10,8 +10,8 @@ import {
   type ActiveBridgeMigrationProcess,
   migrateV1ToV2,
 } from '@/config/migrate-v2';
-import type { RootConfig } from '@/config/profile-schema';
-import { resolveProfileRuntime } from '@/runtime/profile-runtime';
+import type { RootConfig } from '@/config/profile/schema';
+import { resolveProfileRuntime } from '@/runtime/profile';
 
 import { writeVersionExecutable } from '../../helpers/fake-executable';
 
@@ -31,7 +31,7 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
-describe('profile v2 migration', () => {
+describe('profile v2 migration / initial migration', () => {
   it.each(['doubao', 'agy'])('leaves legacy state intact when %s is requested as a migration target', async (agent) => {
     const root = await makeRoot();
     const config = join(root, 'config.json');
@@ -120,7 +120,9 @@ describe('profile v2 migration', () => {
     await expect(stat(join(root, 'sessions.json'))).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(stat(join(root, 'workspaces.json'))).rejects.toMatchObject({ code: 'ENOENT' });
   });
+});
 
+describe('profile v2 migration / running processes', () => {
   it('reports active bridge processes as a structured migration conflict', async () => {
     const root = await makeRoot();
     const legacyConfig = {
@@ -256,7 +258,9 @@ describe('profile v2 migration', () => {
     const next = (await readJson(join(root, 'config.json'))) as RootConfig;
     expect(next.schemaVersion).toBe(2);
   });
+});
 
+describe('profile v2 migration / repeated migration and legacy state', () => {
   it('keeps repeated migration on an existing v2 config as a no-op even with active registry entries', async () => {
     const root = await makeRoot();
     await writeJson(join(root, 'config.json'), legacyConfigFixture());
@@ -432,7 +436,7 @@ describe('profile v2 migration', () => {
     });
     expect(next.profiles.codex).not.toHaveProperty('sandbox');
   });
-});
+  });
 
 function legacyConfigFixture(): unknown {
   return {

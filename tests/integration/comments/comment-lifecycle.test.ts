@@ -5,10 +5,10 @@ import { join } from 'node:path';
 
 import type { AgentAdapter, AgentEvent, AgentRun, AgentRunOptions } from '@/agent/types.js';
 import { ActiveRuns } from '@/bot/active-runs.js';
-import { commentTokenDigest } from '@/bot/comment-resource.js';
-import { handleCommentMention } from '@/bot/comments.js';
+import { handleCommentMention } from '@/bot/comments';
+import { commentTokenDigest } from '@/bot/comments/resource';
 import { ProcessPool } from '@/bot/process-pool.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';

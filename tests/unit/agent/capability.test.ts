@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { BRIDGE_SYSTEM_PROMPT } from '@/agent/bridge-system-prompt';
-import { claudeCapability, codexCapability } from '@/agent/capability';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { capabilityForProfile,claudeCapability } from '@/agent/capability';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 
 describe('agent capability contract', () => {
   it('defines Claude capability with legacy callback marker compatibility', () => {
@@ -21,7 +21,7 @@ describe('agent capability contract', () => {
     });
   });
 
-  it('defines Codex capability with thread sessions and stdin prompt injection', () => {
+  it('defines Codex capability with thread sessions and developer instructions', () => {
     const profile = createDefaultProfileConfig({
       agentKind: 'codex',
       accounts: {
@@ -40,11 +40,11 @@ describe('agent capability contract', () => {
       },
     });
 
-    expect(codexCapability(profile)).toMatchObject({
+    expect(capabilityForProfile(profile)).toMatchObject({
       agentId: 'codex',
       sessionKind: 'codex-thread',
-      promptInjection: 'stdin-prefix',
-      supportsNativeHistory: false,
+      promptInjection: 'developer-instructions',
+      supportsNativeHistory: true,
       systemPrompt: BRIDGE_SYSTEM_PROMPT,
       permissions: {
         maxAccess: 'workspace',
@@ -71,6 +71,6 @@ describe('agent capability contract', () => {
       },
     });
 
-    expect(codexCapability(profile).permissions.maxAccess).toBe('read-only');
+    expect(capabilityForProfile(profile).permissions.maxAccess).toBe('read-only');
   });
 });

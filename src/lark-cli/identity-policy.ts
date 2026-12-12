@@ -1,5 +1,5 @@
 import { buildLarkChannelEnv, type LarkChannelEnvContext } from '@/agent/lark-channel-env';
-import type { LarkCliIdentityPreset } from '@/config/profile-schema';
+import type { LarkCliIdentityPreset } from '@/config/profile/schema';
 import { mergeProcessEnv, spawnProcess } from '@/platform/spawn';
 
 const POLICY_TIMEOUT_MS = 30_000;
@@ -46,11 +46,7 @@ export async function applyLarkCliIdentityPolicy(
   return runQuiet('lark-cli', ['config', 'default-as', defaultAs], env);
 }
 
-async function runQuiet(
-  cmd: string,
-  args: string[],
-  env: NodeJS.ProcessEnv,
-): Promise<boolean> {
+async function runQuiet(cmd: string, args: string[], env: NodeJS.ProcessEnv): Promise<boolean> {
   let timedOut = false;
   const exitCode = await new Promise<number | null>((resolve) => {
     const child = spawnProcess(cmd, args, {

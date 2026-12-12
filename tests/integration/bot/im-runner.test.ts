@@ -8,12 +8,12 @@ import { ActiveRuns } from '@/bot/active-runs';
 import { CotClient, RunCot } from '@/bot/cot';
 import { createImPromptPreparer } from '@/bot/im/prompt';
 import { createImRunner } from '@/bot/im/runner';
-import { createOnboardOrchestrator } from '@/bot/onboard-orchestrator';
+import { createOnboardOrchestrator } from '@/bot/onboard/orchestrator';
 import { PendingQueue } from '@/bot/pending-queue';
 import { ProcessPool } from '@/bot/process-pool';
 import { rootTopicScope } from '@/bot/topic-scope';
 import type { AgentRunOptions, Controls } from '@/commands';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { MediaCache } from '@/media/cache';
 import { RunExecutor } from '@/runtime/run-executor';
 import { SessionStore } from '@/session/store';
@@ -177,7 +177,7 @@ describe.each(['brief', 'off', 'failed'] as const)('onboard orchestration with C
   });
 });
 
-describe('IM runner lifecycle', () => {
+describe('IM runner lifecycle / reply modes and startup', () => {
   it.each(['markdown', 'text', 'card'] as const)('sends clarification requests once with real mentions in %s', async (mode) => {
     const h = await harness();
     h.controls.cfg.preferences = { ...h.controls.cfg.preferences, messageReply: mode };
@@ -265,7 +265,9 @@ describe('IM runner lifecycle', () => {
     expect(onProgress).toHaveBeenCalledWith('om_progress');
     expect(addReaction).not.toHaveBeenCalled();
   });
+});
 
+describe('IM runner lifecycle / run lifecycle and delivery', () => {
   it('skips runs before spawn and suppresses final replies through lifecycle callbacks', async () => {
     const h = await harness();
     const skipped = await h.run({ beforeRun: async () => false, reply: 'normal' });
@@ -383,7 +385,9 @@ describe('IM runner lifecycle', () => {
     expect(globalProgress).toHaveBeenCalledWith('om_progress');
     expect(runProgress).toHaveBeenCalledWith('om_progress');
   });
+});
 
+describe('IM runner lifecycle / completion and progress', () => {
   it('calls beforeRun after earlier runs finish in the same scope', async () => {
     const h = await harness();
     let unblock!: () => void;
@@ -418,6 +422,35 @@ describe('IM runner lifecycle', () => {
       expect(result.content).toEqual({ markdown: 'answer' });
       expect(result.options).toMatchObject({ mentions: [{ openId: 'ou_requester' }, { openId: 'ou_assigner' }] });
     }
+  });
+
+  it('keeps two progress reports and tools in CoT and sends only the complete final answer', async () => {
+    const h = await harness();
+    h.controls.cfg.preferences = { ...h.controls.cfg.preferences, messageReply: 'markdown' };
+    vi.spyOn(h.cotClient, 'create').mockResolvedValue({ cot_id: 'cot', message_id: 'progress' });
+    const update = vi.spyOn(h.cotClient, 'update').mockResolvedValue(undefined);
+    vi.spyOn(h.cotClient, 'complete').mockResolvedValue(undefined);
+
+    const answer = '没有新增可回填链接。\n\n已读回确认 628 条。';
+    const { result } = await h.run({ reply: 'normal' }, h.runner, 'brief', [
+      { type: 'message_end', id: 'p1', phase: 'commentary', text: '我会复查剩余任务。' },
+      { type: 'tool_use', id: 't1', name: 'Read', input: {} },
+      { type: 'tool_result', id: 't1', output: 'ok', isError: false },
+      { type: 'message_end', id: 'p2', phase: 'commentary', text: '已查到 112 条的最新状态。' },
+      { type: 'tool_use', id: 't2', name: 'Read', input: {} },
+      { type: 'tool_result', id: 't2', output: 'ok', isError: false },
+      { type: 'message_start', id: 'a', phase: 'final_answer' },
+      { type: 'text', messageId: 'a', delta: '没有新增' },
+      { type: 'message_end', id: 'a', text: answer },
+      { type: 'done', terminationReason: 'normal' },
+    ]);
+
+    const events = update.mock.calls.flatMap(([, batch]) => batch);
+    const progress = events.filter(e => e.event_type === 'TEXT_MESSAGE_CONTENT');
+    expect(progress.map(e => JSON.parse(e.content).delta)).toEqual(['我会复查剩余任务。', '已查到 112 条的最新状态。']);
+    expect(events.filter(e => e.event_type === 'TOOL_CALL_START')).toHaveLength(2);
+    expect(h.fakeChannel.sent.map(m => m.content)).toEqual([{ markdown: answer }]);
+    expect(result?.finalText).toBe(answer);
   });
 
   it('closes a degraded COT and mentions the requester in the final result', async () => {
@@ -483,4 +516,4 @@ describe('IM runner lifecycle', () => {
     expect(h.agent.runOptions).toEqual([]);
     await expect(h.run()).resolves.toMatchObject({ result: { finalText: 'answer' } });
   });
-});
+  });

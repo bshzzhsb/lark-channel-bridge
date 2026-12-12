@@ -1,12 +1,12 @@
 import type { AgentKind } from '@/config/agent-kinds';
 import type { AccessMode } from '@/config/permissions';
-import type { ProfileConfig } from '@/config/profile-schema';
+import type { ProfileConfig } from '@/config/profile/schema';
 
 import { BRIDGE_SYSTEM_PROMPT } from './bridge-system-prompt';
 
 export type AgentCapabilityId = AgentKind;
 export type AgentSessionKind = 'claude-session' | `${Exclude<AgentKind, 'claude'>}-thread`;
-export type PromptInjectionMode = 'append-system-prompt' | 'stdin-prefix';
+export type PromptInjectionMode = 'append-system-prompt' | 'developer-instructions' | 'prompt-prefix';
 
 export interface AgentCapability {
   agentId: AgentCapabilityId;
@@ -41,36 +41,26 @@ export function claudeCapability(profile?: Pick<ProfileConfig, 'permissions'>): 
   };
 }
 
-export function codexCapability(profile: Pick<ProfileConfig, 'permissions'>): AgentCapability {
-  const maxAccess = profile.permissions.maxAccess;
+// 线程标识、历史查询和提示词注入是独立能力，不能从其中一项推断其他项。
+function threadCapability(
+  agentId: Exclude<AgentKind, 'claude'>,
+  profile: Pick<ProfileConfig, 'permissions'>,
+): AgentCapability {
   return {
-    agentId: 'codex',
-    sessionKind: 'codex-thread',
-    promptInjection: 'stdin-prefix',
+    agentId,
+    sessionKind: `${agentId}-thread`,
+    promptInjection: agentId === 'codex' ? 'developer-instructions' : 'prompt-prefix',
     systemPrompt: BRIDGE_SYSTEM_PROMPT,
-    supportsNativeHistory: false,
-    callback: {
-      marker: '__bridge_cb',
-      legacyMarkers: [],
-    },
-    permissions: {
-      maxAccess,
-    },
+    supportsNativeHistory: agentId === 'codex' || agentId === 'trae',
+    callback: { marker: '__bridge_cb', legacyMarkers: [] },
+    permissions: { maxAccess: profile.permissions.maxAccess },
   };
 }
 
-export function traeCapability(profile: Pick<ProfileConfig, 'permissions'>): AgentCapability {
-  return { ...codexCapability(profile), agentId: 'trae', sessionKind: 'trae-thread', supportsNativeHistory: true };
-}
-
 export function capabilityForProfile(profile: ProfileConfig): AgentCapability {
-  switch (profile.agentKind) {
-    case 'claude': return claudeCapability(profile);
-    case 'codex': return codexCapability(profile);
-    case 'trae': return traeCapability(profile);
-    case 'doubao':
-    case 'agy': return { ...codexCapability(profile), agentId: profile.agentKind, sessionKind: `${profile.agentKind}-thread` };
-  }
+  return profile.agentKind === 'claude'
+    ? claudeCapability(profile)
+    : threadCapability(profile.agentKind, profile);
 }
 
 export function usesThreadSessions(agentId: AgentCapabilityId): boolean {

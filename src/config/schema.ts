@@ -117,10 +117,12 @@ export interface AppPreferences {
    */
   showToolCalls?: boolean;
   /**
-   * Optional model ID or alias forwarded as `--model`. `undefined`, an empty
+   * Optional model ID or alias sent through the active agent protocol. `undefined`, an empty
    * value, or the legacy `'default'` sentinel means the CLI / account default.
    */
   model?: string;
+  reasoningEffort?: string;
+  agentOptions?: Record<string, string>;
   /**
    * Whether to send a separate Lark COT process message before the final
    * answer. Defaults to `brief`, which mirrors the lightweight tool/progress

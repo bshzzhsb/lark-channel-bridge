@@ -5,7 +5,7 @@ import { ChatModeCache } from '@/bot/chat-mode-cache';
 import { CotClient } from '@/bot/cot';
 import { createBatchScheduler } from '@/bot/im/scheduler';
 import type { ImRunner } from '@/bot/im/types';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 
 function message(messageId: string, chatId = 'chat-1'): NormalizedMessage {
   return {

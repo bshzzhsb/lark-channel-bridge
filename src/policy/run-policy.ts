@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import type { AgentCapability } from '@/agent/capability';
-import { isHeadlessAgentKind, localAgents } from '@/config/agent-kinds';
+import { localAgents,requiresFullAccess } from '@/config/agent-kinds';
 import {
   type AccessMode,
   accessToClaudePermissionMode,
@@ -11,7 +11,7 @@ import {
   type ClaudePermissionMode,
   type CodexSandboxMode,
 } from '@/config/permissions';
-import type { ProfileConfig } from '@/config/profile-schema';
+import type { ProfileConfig } from '@/config/profile/schema';
 
 import type { AccessDecision } from './access';
 import {
@@ -115,7 +115,7 @@ export function evaluateRunPolicy(input: RunPolicyInput): RunPolicyResult {
     input.profileConfig.permissions.maxAccess,
     input.capability.permissions.maxAccess,
   );
-  if (isHeadlessAgentKind(input.capability.agentId) && accessMode !== 'full') {
+  if (requiresFullAccess(input.capability.agentId) && accessMode !== 'full') {
     return reject(
       'agent-access-unsupported',
       `${localAgents[input.capability.agentId].displayName} 需要完整访问权限才能通过 bridge 运行，当前权限为 ${accessMode}。`,

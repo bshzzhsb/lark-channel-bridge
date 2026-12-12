@@ -10,7 +10,7 @@ import {
   flushLogger,
   log,
   sanitizeLogsForDoctor,
-} from '@/core/logger.js';
+} from '@/core/logger';
 
 let logsDir = '';
 

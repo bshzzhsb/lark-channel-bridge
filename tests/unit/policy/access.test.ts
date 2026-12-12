@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import type { AppConfig } from '@/config/schema';
 import {
   accessPolicyDigest,

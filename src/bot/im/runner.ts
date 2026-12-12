@@ -1,15 +1,15 @@
 import type { LarkChannel } from '@larksuite/channel';
 
 import { capabilityForProfile } from '@/agent/capability';
-import type { AgentEvent } from '@/agent/types';
 import { replyOptions } from '@/bot/reply-placement';
 import { deliverRunReply } from '@/bot/run/reply';
 import type { StartRunFlowResult } from '@/bot/run-flow';
-import { recordRunSessionEvent, startRunFlow } from '@/bot/run-flow';
+import { startRunFlow } from '@/bot/run-flow';
 import { policyThreadId } from '@/bot/topic-scope';
+import { approvalCard } from '@/card/approval';
 import type { CallbackAuth } from '@/card/callback-auth';
 import type { Controls } from '@/commands';
-import { getAgentStopGraceMs, getRunIdleTimeoutMs } from '@/config/schema';
+import { getAgentStopGraceMs } from '@/config/schema';
 import { log } from '@/core/logger';
 import { toPolicyAttachment } from '@/media/attachment';
 import type { MediaCache } from '@/media/cache';
@@ -21,7 +21,8 @@ import type { SessionStore } from '@/session/store';
 import type { WorkspaceStore } from '@/workspace/store';
 
 import { createImPromptPreparer } from './prompt';
-import type { ImRunner,ImRunRequest, ImRunResult } from './types';
+import { createCardRenderOptions, createSessionObserver, resolveIdleTimeout } from './session-observer';
+import type { ImRunner, ImRunRequest, ImRunResult } from './types';
 
 export interface ImRunnerDeps {
   onProgress?: (messageId: string) => Promise<void>;
@@ -40,7 +41,7 @@ export function createImRunner(deps: ImRunnerDeps) {
   const activePolicyFingerprints = new Map<string, string>();
   const execute: ImRunner = async (request) => {
     try {
-      if (request.runOptions?.beforeRun && !await request.runOptions.beforeRun()) return;
+      if (request.runOptions?.beforeRun && !(await request.runOptions.beforeRun())) return;
       return await executeImRun(deps, request, preparePrompt, activePolicyFingerprints);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -58,9 +59,11 @@ export function createImRunner(deps: ImRunnerDeps) {
     const previous = chains.get(request.scope) ?? Promise.resolve();
     const result = previous.catch(() => {}).then(() => execute(request));
     chains.set(request.scope, result);
-    void result.finally(() => {
-      if (chains.get(request.scope) === result) chains.delete(request.scope);
-    }).catch(() => {});
+    void result
+      .finally(() => {
+        if (chains.get(request.scope) === result) chains.delete(request.scope);
+      })
+      .catch(() => {});
     return result;
   };
 
@@ -68,10 +71,11 @@ export function createImRunner(deps: ImRunnerDeps) {
 }
 
 async function prepareImRun(
-  deps: ImRunnerDeps, request: ImRunRequest,
+  deps: ImRunnerDeps,
+  request: ImRunRequest,
   preparePrompt: ReturnType<typeof createImPromptPreparer>,
 ) {
-  const { channel, controls, workspaces } = deps;
+  const { controls, workspaces } = deps;
   const { batch, scope, mode, runOptions } = request;
   const firstMsg = batch[0];
   const lastMsg = batch[batch.length - 1];
@@ -110,17 +114,22 @@ async function prepareImRun(
     chatId,
     actorId: firstMsg.senderId,
     ...(policyThreadId(scope, chatId, threadId)
-      ? { threadId: policyThreadId(scope, chatId, threadId) } : {}),
+      ? { threadId: policyThreadId(scope, chatId, threadId) }
+      : {}),
   };
   const profileCapability = capabilityForProfile(controls.profileConfig);
-  const capability = runOptions?.access === 'read-only'
-    ? { ...profileCapability, permissions: { ...profileCapability.permissions, maxAccess: 'read-only' as const } }
-    : profileCapability;
+  const capability =
+    runOptions?.access === 'read-only'
+      ? {
+          ...profileCapability,
+          permissions: { ...profileCapability.permissions, maxAccess: 'read-only' as const },
+        }
+      : profileCapability;
 
   return { ...prompt, firstMsg, lastMsg, chatId, sendOpts, accessDecision, scopeContext, capability };
 }
 
-type PreparedImRun = NonNullable<Awaited<ReturnType<typeof prepareImRun>>>;
+export type PreparedImRun = NonNullable<Awaited<ReturnType<typeof prepareImRun>>>;
 
 function submitImRun(deps: ImRunnerDeps, request: ImRunRequest, prepared: PreparedImRun) {
   const { controls, sessions, sessionCatalog, workspaces, executor } = deps;
@@ -128,6 +137,13 @@ function submitImRun(deps: ImRunnerDeps, request: ImRunRequest, prepared: Prepar
   const { scopeContext, prompt, attachments, accessDecision, capability } = prepared;
 
   return startRunFlow({
+    approve: approvalCard(
+      deps.channel,
+      controls.profile,
+      prepared.chatId,
+      prepared.firstMsg.senderId,
+      prepared.sendOpts,
+    ),
     scopeId: scope,
     scope: scopeContext,
     prompt,
@@ -151,8 +167,10 @@ function submitImRun(deps: ImRunnerDeps, request: ImRunRequest, prepared: Prepar
 }
 
 async function reportRejection(
-  deps: ImRunnerDeps, request: ImRunRequest, prepared: PreparedImRun,
-  flow: Extract<StartRunFlowResult, { ok: false; }>,
+  deps: ImRunnerDeps,
+  request: ImRunRequest,
+  prepared: PreparedImRun,
+  flow: Extract<StartRunFlowResult, { ok: false }>,
 ) {
   const { channel } = deps;
   const { scope, cotRun, runOptions } = request;
@@ -176,7 +194,8 @@ async function reportRejection(
 }
 
 async function executeImRun(
-  deps: ImRunnerDeps, request: ImRunRequest,
+  deps: ImRunnerDeps,
+  request: ImRunRequest,
   preparePrompt: ReturnType<typeof createImPromptPreparer>,
   activePolicyFingerprints: Map<string, string>,
 ): Promise<ImRunResult | undefined> {
@@ -197,113 +216,15 @@ async function executeImRun(
   const cardRenderOptions = createCardRenderOptions(deps, request, prepared, flow);
 
   return deliverRunReply({
-    channel: deps.channel, controls: deps.controls, request, prepared, flow,
+    channel: deps.channel,
+    controls: deps.controls,
+    request,
+    prepared,
+    flow,
     onProgress: deps.onProgress,
-    recordSession: observer.record, observedSession: observer.result,
-    idleTimeoutMs, cardRenderOptions,
+    recordSession: observer.record,
+    observedSession: observer.result,
+    idleTimeoutMs,
+    cardRenderOptions,
   });
-}
-
-function createSessionObserver(
-  deps: ImRunnerDeps, request: ImRunRequest, prepared: PreparedImRun,
-  flow: Extract<StartRunFlowResult, { ok: true; }>,
-) {
-  const { sessions, sessionCatalog } = deps;
-  const { scope, runOptions } = request;
-  const { capability, requestedModel } = prepared;
-  const cwd = flow.cwdRealpath;
-
-  if (flow.resumeFrom) {
-    log.info('session', 'resume', { sessionId: flow.resumeFrom, cwd });
-  } else {
-    log.info('session', 'fresh', { cwd });
-  }
-
-  let observedSessionId: string | undefined;
-  let observedThreadId: string | undefined;
-  const recordSession = (evt: AgentEvent): void => {
-    if (evt.type === 'system' || evt.type === 'done') {
-      observedSessionId = evt.sessionId ?? observedSessionId;
-      observedThreadId = evt.threadId ?? observedThreadId;
-    }
-
-    if (runOptions?.persistSession === false) return;
-
-    recordRunSessionEvent({
-      scopeId: scope,
-      sessions,
-      sessionCatalog,
-      capability,
-      policy: flow.policy,
-      event: evt,
-    });
-
-    if (evt.type === 'system' && evt.sessionId) {
-      log.info('session', 'set', { sessionId: evt.sessionId });
-    }
-
-    // Ground truth for "which model is actually running": claude reports the
-    // model it loaded in its init event. Logging requested-vs-actual reveals
-    // whether the --model pin took effect or claude silently fell back (e.g.
-    // an id this claude build/account doesn't recognize).
-    if (evt.type === 'system' && evt.model) {
-      log.info('session', 'model', {
-        requested: requestedModel ?? 'default',
-        actual: evt.model,
-      });
-    }
-
-    if (evt.type === 'system' && evt.threadId) {
-      log.info('session', 'set-thread', { threadId: evt.threadId });
-    }
-  };
-
-  return {
-    record: recordSession,
-    result: () => ({ sessionId: observedSessionId, threadId: observedThreadId }),
-  };
-}
-
-function resolveIdleTimeout(deps: ImRunnerDeps, scope: string) {
-  const { sessions, controls } = deps;
-
-  const scopeOverride = sessions.getIdleTimeoutMinutes(scope);
-  const idleTimeoutMs =
-    scopeOverride !== undefined
-      ? scopeOverride > 0
-        ? scopeOverride * 60_000
-        : undefined
-      : getRunIdleTimeoutMs(controls.cfg);
-
-  if (idleTimeoutMs) {
-    log.info('flush', 'idle-watchdog', { idleTimeoutMs });
-  }
-
-  return idleTimeoutMs;
-}
-
-function createCardRenderOptions(
-  deps: ImRunnerDeps, request: ImRunRequest, prepared: PreparedImRun,
-  flow: Extract<StartRunFlowResult, { ok: true; }>,
-) {
-  const { callbackAuth } = deps;
-  const { scope } = request;
-  const { chatId, firstMsg } = prepared;
-  const { execution } = flow;
-  const cardRenderOptions = callbackAuth
-    ? {
-      signCallback: (action: string) =>
-        callbackAuth.sign({
-          runId: execution.runId,
-          scope,
-          chatId,
-          operatorOpenId: firstMsg.senderId,
-          action,
-          policyFingerprint: flow.policy.policyFingerprint,
-          ttlMs: 24 * 60 * 60 * 1000,
-        }),
-    }
-    : {};
-
-  return cardRenderOptions;
 }

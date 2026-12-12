@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 
@@ -35,6 +35,12 @@ describe('Claude slash command visible behavior', () => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
   });
 
+  describe('workspace and session commands', testWorkspaceAndSessionCommands);
+  describe('status and identity', testStatusAndIdentity);
+  describe('run controls', testRunControls);
+});
+
+function testWorkspaceAndSessionCommands() {
   it('lets unknown slash commands fall through as ordinary agent messages', async () => {
     const h = await createHarness();
 
@@ -133,7 +139,9 @@ describe('Claude slash command visible behavior', () => {
     expect(h.sessions.resumeFor('chat-1', h.tmp.workspace)).toBe('sess-1234567890');
     expect(lastMarkdown(h.channel)).toContain('已完成');
   });
+}
 
+function testStatusAndIdentity() {
   it('handles /status and /help with cards', async () => {
     const h = await createHarness();
     await writeLarkCliTarget(h, {
@@ -234,7 +242,9 @@ describe('Claude slash command visible behavior', () => {
     expect(status).toContain('user-missing');
     expect(status).not.toContain('user-ready');
   });
+}
 
+function testRunControls() {
   it('handles /timeout display, set, off, default, and invalid values', async () => {
     const h = await createHarness();
 
@@ -312,7 +322,7 @@ describe('Claude slash command visible behavior', () => {
     expect(lastMarkdown(h.channel)).toBe('⏳ 正在停止当前运行并重连…');
     expect(h.controls.restart).toHaveBeenCalledTimes(1);
   });
-});
+}
 
 async function createHarness(): Promise<Harness> {
   const tmp = await createTmpProfile('claude-commands-test-');

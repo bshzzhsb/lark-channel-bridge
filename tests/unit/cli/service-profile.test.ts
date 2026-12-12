@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ServiceAdapter } from '@/daemon/service-adapter';
 import type { ProcessEntry } from '@/runtime/registry';
-import { ProfileProcesses } from '@/ui/profile-processes';
+import { ProfileProcesses } from '@/ui/profile/processes';
 
 const mocks = vi.hoisted(() => ({
   adapter: undefined as unknown as ServiceAdapter,
   getServiceAdapter: vi.fn(),
   matchesProfileService: vi.fn(),
-  preFlightChecks: vi.fn(),
+  setupLarkCli: vi.fn(),
   materializeEnvSecretForService: vi.fn(),
   resolveProfileRuntime: vi.fn(),
   readAndPrune: vi.fn(),
@@ -24,7 +24,7 @@ vi.mock('@/daemon/service-adapter', () => ({
   matchesProfileService: mocks.matchesProfileService,
 }));
 
-vi.mock('@/runtime/profile-runtime', () => ({
+vi.mock('@/runtime/profile', () => ({
   materializeEnvSecretForService: mocks.materializeEnvSecretForService,
   resolveProfileRuntime: mocks.resolveProfileRuntime,
 }));
@@ -42,7 +42,7 @@ vi.mock('@/cli/commands/ps', () => ({
   stopProcessEntry: mocks.stopProcessEntry,
 }));
 
-vi.mock('@/config/profile-store', () => ({
+vi.mock('@/config/profile/store', () => ({
   readActiveProfile: mocks.readActiveProfile,
   loadRootConfig: mocks.loadRootConfig,
 }));
@@ -60,8 +60,8 @@ vi.mock('@/daemon/paths', () => ({
   daemonStderrPath: (profile: string) => `/tmp/lark-channel-home/profiles/${profile}/logs/daemon/stderr.log`,
 }));
 
-vi.mock('@/cli/preflight', () => ({
-  preFlightChecks: mocks.preFlightChecks,
+vi.mock('@/lark-cli/setup', () => ({
+  setupLarkCli: mocks.setupLarkCli,
 }));
 
 const { runServiceRestartAll, runServiceStart, runServiceStatus, runServiceStop, runServiceUnregister } = await import('@/cli/commands/service');
@@ -121,6 +121,13 @@ describe('profile-aware service commands', () => {
     });
   });
 
+  describe('service startup', testServiceStartup);
+  describe('foreground process conflicts', testForegroundProcessConflicts);
+  describe('profile selection and restart', testProfileSelectionAndRestart);
+  describe('shutdown and cleanup', testShutdownAndCleanup);
+});
+
+function testServiceStartup() {
   it('starts the OS service for the requested profile and reports the real agent', async () => {
     const lines: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((line: string) => {
@@ -158,7 +165,7 @@ describe('profile-aware service commands', () => {
       allowBootstrap: false,
     });
     expect(mocks.materializeEnvSecretForService).toHaveBeenCalledWith({ profile: 'codex-dev', config: '/tmp/lark-channel-home/config.json' });
-    expect(mocks.preFlightChecks).toHaveBeenCalledWith({
+    expect(mocks.setupLarkCli).toHaveBeenCalledWith({
       skipCheckLarkCli: true,
       bridgeConfig: expect.objectContaining({
         accounts: {
@@ -286,10 +293,10 @@ describe('profile-aware service commands', () => {
       config: '/tmp/lark-channel-home/config.json',
       allowBootstrap: false,
     });
-    expect(mocks.preFlightChecks).toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.setupLarkCli).toHaveBeenCalledWith(expect.objectContaining({
       bridgeConfig: materializedCfg,
     }));
-    expect(mocks.preFlightChecks).not.toHaveBeenCalledWith(expect.objectContaining({
+    expect(mocks.setupLarkCli).not.toHaveBeenCalledWith(expect.objectContaining({
       bridgeConfig: expect.objectContaining({
         accounts: {
           app: {
@@ -301,7 +308,9 @@ describe('profile-aware service commands', () => {
       }),
     }));
   });
+}
 
+function testForegroundProcessConflicts() {
   it('rejects start when the requested profile is already held by a foreground run', async () => {
     const errors: string[] = [];
     vi.spyOn(console, 'error').mockImplementation((line?: unknown) => {
@@ -422,7 +431,9 @@ describe('profile-aware service commands', () => {
 
     exit.mockRestore();
   });
+}
 
+function testProfileSelectionAndRestart() {
   it('lets start perform first-run bootstrap without requiring a profile concept', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     mocks.resolveProfileRuntime.mockResolvedValue({
@@ -547,7 +558,9 @@ describe('profile-aware service commands', () => {
     expect(error).toHaveBeenCalledWith('✗ rejected 重启失败：OS rejected restart');
     expect(error).toHaveBeenCalledWith(expect.stringContaining('foreign'));
   });
+}
 
+function testShutdownAndCleanup() {
   it('does not report an unchanged bot process as restarted', async () => {
     vi.mocked(mocks.adapter.isRunning).mockReturnValue(true);
     vi.mocked(mocks.adapter.parseStatus).mockReturnValue({ pid: '101' });
@@ -645,7 +658,7 @@ describe('profile-aware service commands', () => {
     expect(lines).toContain('✓ 已清除后台运行注册');
     expect(lines).toContain('  (配置 / 日志 / 会话保留在 /tmp/lark-channel-home)');
   });
-});
+}
 
 function processEntry(overrides: Partial<ProcessEntry>): ProcessEntry {
   return {

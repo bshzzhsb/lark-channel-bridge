@@ -6,8 +6,8 @@ import { join } from 'node:path';
 
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
-import { createRootConfig, loadRootConfig, saveRootConfig } from '@/config/profile-store.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
+import { createRootConfig, loadRootConfig, saveRootConfig } from '@/config/profile/store';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 
@@ -41,6 +41,12 @@ describe('Bridge command contracts', () => {
     await Promise.all(cleanups.splice(0).map((cleanup) => cleanup()));
   });
 
+  describe('workspace aliases', testWorkspaceAliases);
+  describe('workspace status and resume', testWorkspaceStatusAndResume);
+  describe('access management', testAccessManagement);
+});
+
+function testWorkspaceAliases() {
   it('switches /cd to any existing non-risk working directory', async () => {
     const h = await createHarness();
     const target = join(h.tmp.root, 'plain-workdir');
@@ -147,7 +153,9 @@ describe('Bridge command contracts', () => {
 
     expect(lastMarkdown(h.channel)).toContain('已删除工作目录别名');
   });
+}
 
+function testWorkspaceStatusAndResume() {
   it('shows workspace paths in group-visible workspace replies', async () => {
     const h = await createHarness();
     const target = join(h.tmp.root, 'sensitive-client-name');
@@ -250,7 +258,9 @@ describe('Bridge command contracts', () => {
     expect(status).toContain(jsonStringFragment(await realpath(h.tmp.workspace)));
     expect(status).toContain('chat-1');
   });
+}
 
+function testAccessManagement() {
   it('rejects admin-only commands for non owner/admin users', async () => {
     const h = await createHarness();
 
@@ -314,7 +324,7 @@ describe('Bridge command contracts', () => {
     const root = await loadRootConfig(h.controls.configPath);
     expect(root?.profiles.claude?.access.allowedChats).toEqual(['oc-group-1', 'oc-group-2']);
   });
-});
+}
 
 async function createHarness(): Promise<Harness> {
   const tmp = await createTmpProfile('commands-v1-');

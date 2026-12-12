@@ -9,10 +9,10 @@ import {
   createRuntimeAgent,
 } from '@/runtime/agent-runtime';
 import { RuntimeLockConflictError, type RuntimeLockMeta } from '@/runtime/locks';
-import { resolveProfileRuntime } from '@/runtime/profile-runtime';
+import { resolveProfileRuntime } from '@/runtime/profile';
 import { cleanupTmpFiles } from '@/runtime/registry';
 import { Supervisor } from '@/runtime/supervisor';
-import { startProfileServer } from '@/ui/profile-server';
+import { startProfileServer } from '@/ui/profile/server';
 import type { UiServerHandle } from '@/ui/types';
 
 import pkg from '../../../package.json';
@@ -41,8 +41,6 @@ process.on('uncaughtException', (err) => {
   log.fail('process', err, { kind: 'uncaughtException' });
   reportError(err, { kind: 'uncaughtException' });
 });
-
-const MEDIA_GC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 export interface StartOptions {
   config?: string;

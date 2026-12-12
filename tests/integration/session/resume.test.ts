@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { capabilityForProfile, claudeCapability, codexCapability } from '@/agent/capability.js';
+import { capabilityForProfile, claudeCapability } from '@/agent/capability.js';
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { ProcessPool } from '@/bot/process-pool.js';
 import {
@@ -11,8 +11,8 @@ import {
   startRunFlow,
   type StartRunFlowInput,
 } from '@/bot/run-flow.js';
-import { isHeadlessAgentKind } from '@/config/agent-kinds.js';
-import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { isAcpAgentKind, localAgents } from '@/config/agent-kinds.js';
+import { type AgentKind, createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionCatalog } from '@/session/catalog.js';
 import { SessionStore } from '@/session/store.js';
@@ -161,7 +161,7 @@ describe('agent-aware run-flow resume', () => {
       scopeId: 'chat-1',
       sessions: codex.sessions,
       sessionCatalog: codex.catalog,
-      capability: codexCapability(codex.profileConfig),
+      capability: capabilityForProfile(codex.profileConfig),
       policy: codexRun.policy,
       event: { type: 'system', threadId: 'thread-recorded' },
     });
@@ -247,7 +247,7 @@ async function createHarness(agentKind: AgentKind): Promise<{
       },
     },
     ...(agentKind === 'codex' ? { codex: { binaryPath: '/usr/local/bin/codex' } } : {}),
-    ...(isHeadlessAgentKind(agentKind) ? { [agentKind]: { binaryPath: `/usr/local/bin/${agentKind}` } } : {}),
+    ...(isAcpAgentKind(agentKind) ? { [agentKind]: { binaryPath: `/usr/local/bin/${localAgents[agentKind].binary}` } } : {}),
   });
   const workspaces = new WorkspaceStore(join(tmp.profile, 'workspaces.json'));
   workspaces.setCwd('chat-1', tmp.workspace);

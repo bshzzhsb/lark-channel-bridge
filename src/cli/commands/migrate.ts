@@ -1,21 +1,21 @@
 import { mkdir, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
-import { createBootstrapCodexConfig, createBootstrapTraeConfig } from '@/cli/profile-bootstrap';
-import { promptLine } from '@/cli/prompt';
-import { isHeadlessAgentKind } from '@/config/agent-kinds';
 import {
   ActiveBridgeMigrationConflictError,
   type ActiveBridgeMigrationProcess,
   migrateV1ToV2,
   type MigrateV2Options,
   type MigrateV2Result,
+  supportsLegacyMigration,
 } from '@/config/migrate-v2';
 import { legacyPaths, paths } from '@/config/paths';
-import type { RootConfig } from '@/config/profile-schema';
-import { agentKindFromString } from '@/config/profile-store';
+import type { RootConfig } from '@/config/profile/schema';
+import { agentKindFromString } from '@/config/profile/store';
 import { type AppConfig,type AppCredentials, isComplete } from '@/config/schema';
 import { saveConfig } from '@/config/store';
+import { promptLine } from '@/platform/terminal';
+import { createBootstrapAcpConfig,createBootstrapCodexConfig } from '@/runtime/profile/factory';
 
 import { stopProcessEntry } from './ps';
 
@@ -44,7 +44,7 @@ interface LegacyShape {
  */
 export async function runMigrate(opts: MigrateOptions): Promise<void> {
   const requestedAgent = agentKindFromString(opts.agent);
-  if (requestedAgent && isHeadlessAgentKind(requestedAgent)) {
+  if (requestedAgent && !supportsLegacyMigration(requestedAgent)) {
     throw new Error(`--agent ${requestedAgent} is only supported when creating a new profile`);
   }
   const configPath = opts.config ?? paths.configFile;
@@ -58,7 +58,7 @@ export async function runMigrate(opts: MigrateOptions): Promise<void> {
     profile: opts.profile,
     ...(agentKind ? { agentKind } : {}),
     ...(needsV2Migration && agentKind === 'trae'
-      ? { trae: await createBootstrapTraeConfig(undefined) } : {}),
+      ? { trae: await createBootstrapAcpConfig('trae') } : {}),
     ...(needsV2Migration && agentKind === 'codex'
       ? { codex: await createBootstrapCodexConfig(undefined) }
       : {}),

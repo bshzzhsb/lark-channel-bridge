@@ -4,13 +4,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { codexCapability } from '@/agent/capability.js';
+import { capabilityForProfile } from '@/agent/capability.js';
 import type { AgentAdapter, AgentEvent, AgentRun, AgentRunOptions } from '@/agent/types.js';
 import { ActiveRuns } from '@/bot/active-runs.js';
-import { commentDocumentScopeId, commentTokenDigest } from '@/bot/comment-resource.js';
-import { handleCommentMention } from '@/bot/comments.js';
+import { handleCommentMention } from '@/bot/comments';
+import { commentDocumentScopeId, commentTokenDigest } from '@/bot/comments/resource';
 import { ProcessPool } from '@/bot/process-pool.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { evaluateRunPolicy } from '@/policy/run-policy.js';
 import { RunExecutor } from '@/runtime/run-executor.js';
 import { SessionCatalog } from '@/session/catalog.js';
@@ -209,7 +209,7 @@ describe('comment run flow', () => {
 
   it('does not call the agent adapter directly from the comment entrypoint', async () => {
     const source = await import('node:fs/promises').then((fs) =>
-      fs.readFile(new URL('../../../src/bot/comments.ts', import.meta.url), 'utf8'),
+      fs.readFile(new URL('../../../src/bot/comments/index.ts', import.meta.url), 'utf8'),
     );
 
     expect(source).not.toContain('agent.run(');
@@ -468,7 +468,7 @@ async function seedCodexCatalog(
   threadId: string,
 ): Promise<void> {
   const cwdRealpath = await realpath(h.tmp.workspace);
-  const capability = codexCapability(h.profileConfig);
+  const capability = capabilityForProfile(h.profileConfig);
   const policy = evaluateRunPolicy({
     scope: {
       source: 'comment',

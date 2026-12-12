@@ -20,7 +20,7 @@ describe('logger startup behavior', () => {
     process.env.LARK_CHANNEL_HOME = root;
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const { flushLogger, log } = await import('@/core/logger.js');
+    const { flushLogger, log } = await import('@/core/logger');
     log.warn('startup', 'before-configure', { detail: 'early warning' });
     await flushLogger();
 

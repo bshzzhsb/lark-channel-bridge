@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { ProcessPool } from '@/bot/process-pool.js';
-import { closeLogger, configureLogger, flushLogger } from '@/core/logger.js';
+import { closeLogger, configureLogger, flushLogger } from '@/core/logger';
 import type { RunPolicyAllow } from '@/policy/run-policy.js';
 import { RunExecutor } from '@/runtime/run-executor.js';
 

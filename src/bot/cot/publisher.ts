@@ -1,7 +1,8 @@
 import { log } from '@/core/logger';
 
 import type { CotClient } from './client';
-import type { CotEvent, CotRef } from './types';
+import { type CotDeltaType, CotEventBuffer } from './event-buffer';
+import type { CotRef } from './types';
 
 const COT_UPDATE_THROTTLE_MS = 600;
 
@@ -20,7 +21,7 @@ export class CotPublisher {
   ref: CotRef | undefined;
   disabled = false;
   degradedReason: string | undefined;
-  private buffer: CotEvent[] = [];
+  private readonly buffer = new CotEventBuffer();
   private flushing: Promise<void> | undefined;
   private timer: NodeJS.Timeout | undefined;
   private finishing: Promise<void> | undefined;
@@ -103,11 +104,13 @@ export class CotPublisher {
 
   enqueue(eventType: string, content: unknown): void {
     if (this.disabled || !this.ref || this.finished) return;
-    this.buffer.push({
-      event_type: eventType,
-      content: JSON.stringify(content),
-      timestamp: Date.now(),
-    });
+    this.buffer.append(eventType, content);
+    this.scheduleFlush();
+  }
+
+  enqueueDelta(type: CotDeltaType, messageId: string, delta: string): void {
+    if (this.disabled || !this.ref || this.finished) return;
+    this.buffer.appendDelta(type, messageId, delta);
     this.scheduleFlush();
   }
 
@@ -144,7 +147,7 @@ export class CotPublisher {
   }
 
   private scheduleFlush(): void {
-    if (this.timer || this.flushing) return;
+    if (this.timer || this.flushing || this.finished) return;
     this.timer = setTimeout(() => {
       this.timer = undefined;
       void this.flush();
@@ -155,10 +158,10 @@ export class CotPublisher {
     if (this.disabled || !this.ref) return;
     if (this.flushing) {
       await this.flushing;
-      if (this.buffer.length > 0 && !this.disabled) await this.flush();
+      if (this.buffer.hasEvents && !this.disabled) await this.flush();
       return;
     }
-    const events = this.buffer.splice(0);
+    const events = this.buffer.drain();
     if (events.length === 0) return;
     this.flushing = this.client.update(this.ref, events)
       .catch((err) => {
@@ -168,7 +171,7 @@ export class CotPublisher {
       })
       .finally(() => {
         this.flushing = undefined;
-        if (this.buffer.length > 0 && !this.disabled) this.scheduleFlush();
+        if (this.buffer.hasEvents && !this.disabled) this.scheduleFlush();
       });
     await this.flushing;
   }

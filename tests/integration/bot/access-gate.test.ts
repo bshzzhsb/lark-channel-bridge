@@ -9,7 +9,7 @@ import { ActiveRuns } from '@/bot/active-runs';
 import { handleCommentMention } from '@/bot/comments';
 import { ProcessPool } from '@/bot/process-pool';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { RunExecutor } from '@/runtime/run-executor';
 import { SessionStore } from '@/session/store';
 import { WorkspaceStore } from '@/workspace/store';

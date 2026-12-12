@@ -3,7 +3,7 @@ import type { LarkChannel } from '@larksuite/channel';
 import type { KnownChat } from '@/bot/lark-info';
 import type { MutableProfileState } from '@/config/config-ops';
 
-import type { ProfileProcesses } from './profile-processes';
+import type { ProfileProcesses } from './profile/processes';
 
 /**
  * The per-profile runtime backing live settings and access changes. Uses the

@@ -4,12 +4,12 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import {
   createRootConfig,
   loadRootConfig,
   saveRootConfig,
-} from '@/config/profile-store';
+} from '@/config/profile/store';
 import { Supervisor } from '@/runtime/supervisor';
 
 import { writeFakeTrae } from '../../helpers/fake-trae';

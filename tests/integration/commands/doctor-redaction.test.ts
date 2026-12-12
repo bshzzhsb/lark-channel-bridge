@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { ActiveRuns } from '@/bot/active-runs.js';
 import { type CommandContext, type Controls,tryHandleCommand } from '@/commands/index.js';
-import { createDefaultProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { SessionStore } from '@/session/store.js';
 import { WorkspaceStore } from '@/workspace/store.js';
 

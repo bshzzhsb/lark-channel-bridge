@@ -4,9 +4,14 @@ import type { AgentAvailability } from './preflight';
 
 export type { ClaudePermissionMode } from '@/config/permissions';
 
+export type MessagePhase = 'commentary' | 'partial_answer' | 'final_answer';
+
 export type AgentEvent =
   | { type: 'system'; sessionId?: string; threadId?: string; cwd?: string; model?: string }
-  | { type: 'text'; delta: string }
+  | { type: 'message_start'; id: string; phase?: MessagePhase }
+  | { type: 'text'; delta: string; messageId?: string }
+  | { type: 'message_end'; id: string; phase?: MessagePhase; text?: string }
+  | { type: 'activity' }
   | { type: 'final_text'; content: string }
   | { type: 'thinking'; delta: string }
   | { type: 'tool_use'; id: string; name: string; input: unknown }
@@ -36,6 +41,9 @@ export interface AgentRunOptions {
   sessionId?: string;
   threadId?: string;
   model?: string;
+  reasoningEffort?: string;
+  agentOptions?: Record<string, string>;
+  approve?: import('@/agent/types').Approval;
   images?: readonly string[];
   sandbox?: CodexSandboxMode;
   permissionMode?: ClaudePermissionMode;
@@ -53,17 +61,7 @@ export interface AgentRun {
   readonly runId: string;
   readonly events: AsyncIterable<AgentEvent>;
   stop(): Promise<void>;
-  /**
-   * Wait up to `timeoutMs` for the agent process to exit on its own.
-   * Resolves true if it exited within the window, false if the timer
-   * fired first (caller usually wants to fall back to stop()).
-   *
-   * Use this after a terminal stream event (`done` / `error`): the
-   * stream-json `result` line arrives before claude has actually closed
-   * stdout — there's a brief telemetry/cleanup tail in between. Calling
-   * stop() in that window forces a SIGTERM and the run exits with code
-   * 143 instead of 0; waiting it out lets it exit cleanly.
-   */
+  /** Wait for this turn's cleanup. Shared protocol processes may remain alive. */
   waitForExit(timeoutMs: number): Promise<boolean>;
 }
 
@@ -83,6 +81,9 @@ export interface AgentAdapter {
   isAvailable(): Promise<boolean>;
   checkAvailability?(): Promise<AgentAvailability>;
   prepareRun?(opts: AgentRunOptions): Promise<void>;
+  discover?(cwd: string, model?: string): Promise<AgentDiscovery>;
+  releaseSession?(id:string):void;
+  dispose?(): Promise<void>;
   run(opts: AgentRunOptions): AgentRun;
   /**
    * Late-bound identity injection: the adapter is constructed before the
@@ -91,3 +92,27 @@ export interface AgentAdapter {
    */
   setBotIdentity?(identity: AgentBotIdentity): void;
 }
+
+export interface AgentModel {
+  id: string;
+  name: string;
+  description?: string;
+  isDefault?: boolean;
+  reasoningEfforts?: string[];
+  defaultReasoningEffort?: string;
+  supportsImage?: boolean;
+  contextWindow?: number;
+}
+
+export interface AgentDiscovery {
+  protocol: 'codex-app-server' | 'claude-sdk' | 'acp';
+  models: AgentModel[];
+  options: { id: string; name: string; values: string[] }[];
+  sessionResume: boolean;
+  sessionList: boolean;
+  sessionFork: boolean;
+  imageInput: boolean;
+  accountQuota?: unknown;
+  warning?: string;
+}
+export type Approval = (description: string, signal: AbortSignal) => Promise<boolean>;

@@ -8,7 +8,7 @@ import { claudeCapability } from '@/agent/capability';
 import { ActiveRuns } from '@/bot/active-runs';
 import { ProcessPool } from '@/bot/process-pool';
 import { startRunFlow } from '@/bot/run-flow';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import { closeLogger, configureLogger, flushLogger } from '@/core/logger';
 import { RunExecutor } from '@/runtime/run-executor';
 import { SessionStore } from '@/session/store';

@@ -1,125 +1,118 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
-import { PassThrough } from 'node:stream';
+import { AcpAdapter } from '@/agent/acp/adapter';
 
-const spawnMock = vi.hoisted(() => ({
-  spawnProcess: vi.fn(),
-}));
+import { collect, fixture } from '../../helpers/protocol-cli';
 
-vi.mock('@/platform/spawn', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/platform/spawn')>();
-  return { ...actual, spawnProcess: spawnMock.spawnProcess };
+describe.each(['agy', 'doubao', 'trae'] as const)('%s ACP', (kind) => {
+  it.each(['normal', 'hang', 'approval', 'exit', 'fail'])(
+    'handles %s and routes approval, model and effort',
+    async (mode) => {
+      const f = await fixture(mode);
+      const adapter = new AcpAdapter(kind, f);
+      const approve = vi.fn(async () => true);
+      adapter.setBotIdentity({ openId: 'ou_bot' });
+      try {
+        const run = adapter.run({
+          cwd: f.cwd,
+          prompt: 'hello',
+          model: 'beta',
+          reasoningEffort: 'high',
+          threadId: 'thread1',
+          sandbox: 'danger-full-access',
+          runId: 'id',
+          approve,
+        });
+        const events = [];
+        for await (const e of run.events) {
+          events.push(e);
+          if (e.type === 'text' && mode === 'hang') await run.stop();
+        }
+        if (mode === 'fail' || mode === 'exit') {
+          expect(events.at(-1)?.type).toBe('error');
+          return;
+        }
+        expect(events.map((e) => e.type)).toEqual([
+          'system',
+          'thinking',
+          'tool_use',
+          'tool_result',
+          'text',
+          'done',
+        ]);
+        expect(events.at(-1)).toMatchObject({
+          terminationReason: mode === 'hang' ? 'interrupted' : 'normal',
+        });
+        const log = await f.requests();
+        expect(log[2]).toMatchObject({ method: 'session/load', params: { sessionId: 'thread1' } });
+        expect(log[3].params.value).toBe('beta');
+        expect(log[4].params.value).toBe('high');
+        expect(log[5].params.prompt[0].text).toContain('ou_bot');
+        if (mode === 'approval') {
+          expect(approve).toHaveBeenCalledOnce();
+          expect(log.at(-1).result.outcome.optionId).toBe('once');
+        }
+      } finally {
+        await adapter.dispose();
+      }
+    },
+  );
+
+  it('discovers current model efforts and does not submit a prompt', async () => {
+    const f = await fixture();
+    const data = await new AcpAdapter(kind, f).discover(f.cwd, 'beta');
+    expect(data.models[1]?.reasoningEfforts).toEqual(['low', 'high']);
+    const requests = await f.requests();
+    expect(requests.filter((r) => r.argv).map((r) => r.argv[0])).toEqual(['acp']);
+    expect(requests.some((r) => r.method === 'session/prompt')).toBe(false);
+  });
 });
 
-import {
-  buildBridgeSystemPrompt,
-  prefixBridgeSystemPrompt,
-} from '@/agent/bridge-system-prompt';
-import { ClaudeAdapter } from '@/agent/claude/adapter';
-import { CodexAdapter } from '@/agent/codex/adapter';
+it.each(['early', 'late'])('handles %s ACP model updates during discovery and chat', async (mode) => {
+  const f = await fixture(mode);
+  const adapter = new AcpAdapter('trae', f);
+  try {
+    const data = await adapter.discover(f.cwd, 'beta');
+    expect(data.models.map((m) => m.id)).toEqual(['alpha', 'beta']);
+    expect(data.models[1]?.reasoningEfforts).toEqual(['low', 'high']);
 
-interface FakeChild extends EventEmitter {
-  pid: number;
-  stdin: PassThrough;
-  stdout: PassThrough;
-  stderr: PassThrough;
-  exitCode: number | null;
-  signalCode: NodeJS.Signals | null;
-  kill: ReturnType<typeof vi.fn>;
-}
-
-function fakeChild(): FakeChild {
-  const child = new EventEmitter() as FakeChild;
-  child.pid = 4242;
-  child.stdin = new PassThrough();
-  child.stdout = new PassThrough();
-  child.stderr = new PassThrough();
-  child.exitCode = 0;
-  child.signalCode = null;
-  child.kill = vi.fn();
-  return child;
-}
-
-beforeEach(() => {
-  spawnMock.spawnProcess.mockReset();
+    const run = adapter.run({ cwd: f.cwd, runId: 'probe', prompt: 'hello', model: 'beta' });
+    expect(await run.waitForExit(3000)).toBe(true);
+    const requests = await f.requests();
+    expect(requests.filter((r) => r.method === 'session/set_config_option')).toHaveLength(2);
+    expect(requests.at(-1)?.method).toBe('session/prompt');
+  } finally {
+    await adapter.dispose();
+  }
 });
 
-describe('ClaudeAdapter system prompt wiring', () => {
-  it('appends the identity-aware bridge system prompt via a temp file after setBotIdentity', async () => {
-    const child = fakeChild();
-    spawnMock.spawnProcess.mockReturnValue(child);
-    const adapter = new ClaudeAdapter();
-    adapter.setBotIdentity({ openId: 'ou_bot_self', name: 'Bridge' });
+it('surfaces ACP startup errors without starting a model command', async () => {
+  const f = await fixture('auth-error');
+  await expect(new AcpAdapter('doubao', f).discover(f.cwd)).rejects.toThrow('auth_unavailable');
+  expect((await f.requests()).filter((r) => r.argv)).toHaveLength(1);
+});
 
-    adapter.run({ runId: 'r1', prompt: 'hi', cwd: '/tmp' });
+it('reuses the active ACP session when a save changes absent options to an empty object', async () => {
+  const f = await fixture();
+  const adapter = new AcpAdapter('trae', f);
+  const opts = { cwd: f.cwd, prompt: 'hello', runId: 'one' };
+  try {
+    const first = await collect(adapter.run(opts));
+    expect(first.at(-1)).toMatchObject({ type: 'done', threadId: 'thread1' });
 
-    // The prompt goes via stdin, never argv (cmd.exe would mangle it on Windows).
-    expect(await readAll(child.stdin)).toBe('hi');
-    expect(systemPromptFileContent()).toBe(
-      buildBridgeSystemPrompt({ openId: 'ou_bot_self', name: 'Bridge' }),
+    const second = await collect(
+      adapter.run({
+        ...opts,
+        runId: 'two',
+        threadId: 'thread1',
+        agentOptions: {},
+      }),
     );
-  });
-
-  it('falls back to the base system prompt when no identity was set', async () => {
-    const child = fakeChild();
-    spawnMock.spawnProcess.mockReturnValue(child);
-    const adapter = new ClaudeAdapter();
-
-    adapter.run({ runId: 'r1', prompt: 'hi', cwd: '/tmp' });
-
-    expect(await readAll(child.stdin)).toBe('hi');
-    expect(systemPromptFileContent()).toBe(buildBridgeSystemPrompt(undefined));
-  });
-
-  function systemPromptFileContent(): string {
-    const args = spawnMock.spawnProcess.mock.calls[0]?.[1] as string[];
-    const flagIndex = args.indexOf('--append-system-prompt-file');
-    expect(flagIndex).toBeGreaterThan(-1);
-    expect(args).not.toContain('--append-system-prompt');
-    return readFileSync(args[flagIndex + 1] as string, 'utf8');
+    expect(second.at(-1)).toMatchObject({ type: 'done' });
+    const requests = await f.requests();
+    expect(requests.filter((r) => r.method === 'initialize')).toHaveLength(1);
+    expect(requests.filter((r) => r.method === 'session/prompt')).toHaveLength(2);
+  } finally {
+    await adapter.dispose();
   }
 });
-
-describe('CodexAdapter system prompt wiring', () => {
-  function codexAdapter(): CodexAdapter {
-    return new CodexAdapter({
-      binary: '/usr/local/bin/codex',
-      profileStateDir: '/tmp/codex-profile',
-    });
-  }
-
-  it('prefixes stdin with the identity-aware bridge system prompt after setBotIdentity', async () => {
-    const child = fakeChild();
-    spawnMock.spawnProcess.mockReturnValue(child);
-    const adapter = codexAdapter();
-    adapter.setBotIdentity({ openId: 'ou_bot_self', name: 'Bridge' });
-
-    adapter.run({ runId: 'r1', prompt: 'hi', cwd: '/tmp' });
-
-    const stdin = await readAll(child.stdin);
-    expect(stdin).toBe(
-      prefixBridgeSystemPrompt('hi', { openId: 'ou_bot_self', name: 'Bridge' }),
-    );
-  });
-
-  it('falls back to the base system prompt when no identity was set', async () => {
-    const child = fakeChild();
-    spawnMock.spawnProcess.mockReturnValue(child);
-    const adapter = codexAdapter();
-
-    adapter.run({ runId: 'r1', prompt: 'hi', cwd: '/tmp' });
-
-    const stdin = await readAll(child.stdin);
-    expect(stdin).toBe(prefixBridgeSystemPrompt('hi', undefined));
-  });
-});
-
-async function readAll(stream: PassThrough): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of stream) {
-    chunks.push(chunk as Buffer);
-  }
-  return Buffer.concat(chunks).toString('utf8');
-}

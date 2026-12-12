@@ -1,9 +1,9 @@
-import { preFlightChecks } from '@/cli/preflight';
+import { setupLarkCli } from '@/lark-cli/setup';
 import {
   materializeEnvSecretForService,
   type ProfileRuntime,
   resolveProfileRuntime,
-} from '@/runtime/profile-runtime';
+} from '@/runtime/profile';
 
 /** Prepare an already configured profile before its first service start. */
 export async function prepareProfileService(runtime: ProfileRuntime, skipCheckLarkCli?: boolean): Promise<void> {
@@ -12,7 +12,7 @@ export async function prepareProfileService(runtime: ProfileRuntime, skipCheckLa
   const bridgeConfig = materialized
     ? (await resolveProfileRuntime({ profile, config: configPath, allowBootstrap: false })).cfg
     : cfg;
-  await preFlightChecks({
+  await setupLarkCli({
     skipCheckLarkCli,
     bridgeConfig,
     profileConfig,

@@ -5,21 +5,22 @@ import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import {ClaudeAdapter} from '@/agent/claude/adapter';
 import type { Controls } from '@/commands';
 import { resolveAppPaths } from '@/config/app-paths';
-import { createDefaultProfileConfig } from '@/config/profile-schema';
+import { createDefaultProfileConfig } from '@/config/profile/schema';
 import {
   createRootConfig,
   loadRootConfig,
   runtimeProfileConfig,
   saveRootConfig,
   writeActiveProfile,
-} from '@/config/profile-store';
+} from '@/config/profile/store';
 import { getServiceAdapter, matchesProfileService } from '@/daemon/service-adapter';
 import { withProfileAndAppLocks } from '@/runtime/locks';
 import { isAlive, register, unregister, updateEntry } from '@/runtime/registry';
-import { ProfileProcesses } from '@/ui/profile-processes';
-import { startProfileServer } from '@/ui/profile-server';
+import { ProfileProcesses } from '@/ui/profile/processes';
+import { startProfileServer } from '@/ui/profile/server';
 import { startUiServer } from '@/ui/server';
 import { readUiSidecar } from '@/ui/sidecar';
 import type { UiServerHandle } from '@/ui/types';
@@ -159,7 +160,44 @@ function stubService(installed: boolean, running = false) {
   return adapter;
 }
 
-describe('standalone UI server', () => {
+describe('standalone UI server / discovery and request checks', () => {
+  it('forwards discovery parameters and validates live model settings before persistence', async () => {
+    const state = online.get('claude')!;
+    state.profileConfig.workspaces.default = rootDir;
+    const spy = vi.spyOn(ClaudeAdapter.prototype, 'discover').mockResolvedValue({
+      protocol: 'claude-sdk',
+      models: [{ id: 'beta', name: 'Beta', reasoningEfforts: ['high'] }],
+      options: [],
+      imageInput: true,
+      sessionList: true,
+      sessionResume: true,
+      sessionFork: true,
+    });
+    try {
+      for (const route of ['capabilities', 'models', 'options']) {
+        const res = await get(
+          '/api/agent/' + route + '?profile=claude&model=beta&refresh=1',
+          handle.token,
+        );
+        expect(await json(res)).toMatchObject({ protocol: 'claude-sdk', reasoningEffort: true });
+      }
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect(spy).toHaveBeenCalledWith(rootDir, 'beta');
+      const save = (effort: string) =>
+        post('/api/config', handle.token, { model: 'beta', reasoningEffort: effort });
+      expect((await save('bogus')).status).toBe(400);
+      expect((await save('high')).status).toBe(200);
+      expect(spy).toHaveBeenCalledTimes(3);
+      expect((await loadRootConfig(configPath))!.profiles.claude?.preferences.reasoningEffort).toBe(
+        'high',
+      );
+      expect((await post('/api/config', handle.token, { model: 'custom' })).status).toBe(200);
+      expect(state.profileConfig.preferences.reasoningEffort).toBeUndefined();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('rejects API calls without the token', async () => {
     expect((await get('/api/status')).status).toBe(401);
     expect((await get('/api/config', 'wrong-token-value')).status).toBe(401);
@@ -183,7 +221,9 @@ describe('standalone UI server', () => {
     expect(res.headers.get('content-type')).toContain('text/html');
     expect(await res.text()).toContain('控制台');
   });
+});
 
+describe('standalone UI server / profile settings and access', () => {
   it('returns status and config for the active (online) profile', async () => {
     const status = await json(await get('/api/status', handle.token));
     expect(status).toMatchObject({ hosted: true, version: 'test', activeProfile: 'claude', online: 1 });
@@ -259,7 +299,9 @@ describe('standalone UI server', () => {
     expect(afterRemove.allowedChats).not.toContain('oc_grp');
     expect(afterRemove.chatRequireMention).toEqual({});
   });
+});
 
+describe('standalone UI server / runtime operations', () => {
   it('lists profiles with online flag from the process registry', async () => {
     const { profiles } = await json(await get('/api/profiles', handle.token));
     const byName = Object.fromEntries(profiles.map((p: { name: string }) => [p.name, p]));
@@ -395,4 +437,4 @@ describe('standalone UI server', () => {
     expect(retry.status).toBe(200);
     expect(await json(retry)).toEqual({ profile: 'qr-bot' });
   });
-});
+  });

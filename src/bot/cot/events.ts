@@ -1,3 +1,4 @@
+import { resolveMessages } from '@/agent/messages';
 import type { AgentEvent } from '@/agent/types';
 import { toolHeaderText } from '@/card/tool-render';
 import type { CotMessagesMode } from '@/config/schema';
@@ -6,39 +7,44 @@ import { log } from '@/core/logger';
 import type { CotPublisher } from './publisher';
 
 const COT_TOOL_OUTPUT_MAX = 1200;
-const COT_TEXT_MAX = 1200;
 
 export async function consumeCotEvents(
   events: AsyncIterable<AgentEvent>,
   publisher: CotPublisher,
   opts: { detail: CotMessagesMode },
 ): Promise<void> {
-  let reasoningOpen = false;
+  let reasoningMessageId: string | undefined;
+  let reasoningMessageIndex = 0;
   let textStepOpen = false;
-  let textMessageOpen = false;
+  let understanding = true;
   let textMessageIndex = 0;
+  let sourceMessageId: string | undefined;
   let textMessageId: string | undefined;
   const toolBrief = new Map<string, { name: string; input: unknown }>();
-  const reasoningMessageId = `reasoning-${publisher.runId}`;
   const finalStepId = `step-process-${publisher.runId}`;
 
   try {
-    for await (const evt of events) {
-      if (evt.type === 'system' || evt.type === 'usage') continue;
+    for await (const evt of resolveMessages(events)) {
+      if (evt.type === 'system' || evt.type === 'usage' || evt.type === 'activity') continue;
+
+      // 开始执行或直接给出结论时，收起最初的“理解用户问题”步骤。
+      if (evt.type !== 'thinking' && understanding) {
+        closeReasoningIfNeeded();
+        closeUnderstanding();
+      }
+
       if (evt.type === 'thinking') {
         closeTextIfNeeded();
-        if (!reasoningOpen) {
-          reasoningOpen = true;
+        if (!reasoningMessageId) {
+          // 工具调用后的推理属于新消息，避免追加到已结束的段落。
+          reasoningMessageId = `reasoning-${publisher.runId}-${++reasoningMessageIndex}`;
           publisher.enqueue('REASONING_START', { messageId: reasoningMessageId });
           publisher.enqueue('REASONING_MESSAGE_START', {
             messageId: reasoningMessageId,
             role: 'reasoning',
           });
         }
-        publisher.enqueue('REASONING_MESSAGE_CONTENT', {
-          messageId: reasoningMessageId,
-          delta: truncateCot(evt.delta, COT_TEXT_MAX),
-        });
+        publisher.enqueueDelta('REASONING_MESSAGE_CONTENT', reasoningMessageId, evt.delta);
         continue;
       }
       if (evt.type === 'tool_use') {
@@ -89,15 +95,13 @@ export async function consumeCotEvents(
             stepName: '输出过程',
           });
         }
-        if (!textMessageOpen) {
-          textMessageOpen = true;
+        if (evt.messageId && evt.messageId !== sourceMessageId) closeTextIfNeeded();
+        sourceMessageId = evt.messageId;
+        if (!textMessageId) {
           textMessageId = `text-${publisher.runId}-${++textMessageIndex}`;
           publisher.enqueue('TEXT_MESSAGE_START', { messageId: textMessageId, role: 'assistant' });
         }
-        publisher.enqueue('TEXT_MESSAGE_CONTENT', {
-          messageId: textMessageId,
-          delta: truncateCot(evt.delta, COT_TEXT_MAX),
-        });
+        publisher.enqueueDelta('TEXT_MESSAGE_CONTENT', textMessageId, evt.delta);
         continue;
       }
       if (evt.type === 'final_text') continue;
@@ -111,10 +115,13 @@ export async function consumeCotEvents(
           });
         }
         if (evt.type === 'error') {
-          publisher.enqueue('RUN_ERROR', { message: evt.message, code: evt.terminationReason ?? 'error' });
+          publisher.enqueue('RUN_ERROR', {
+            message: evt.message,
+            code: evt.terminationReason ?? 'error',
+          });
           await publisher.finish('error');
         } else {
-          const status = evt.terminationReason === 'normal' ? 'done' : evt.terminationReason ?? 'done';
+          const status = evt.terminationReason === 'normal' ? 'done' : (evt.terminationReason ?? 'done');
           publisher.enqueue('RUN_FINISHED', {
             threadId: publisher.scope,
             runId: publisher.runId,
@@ -125,6 +132,7 @@ export async function consumeCotEvents(
         return;
       }
     }
+    closeUnderstanding();
     closeReasoningIfNeeded();
     closeTextIfNeeded();
     await publisher.finish('done');
@@ -133,17 +141,25 @@ export async function consumeCotEvents(
     await publisher.finish('error');
   }
 
+  function closeUnderstanding(): void {
+    if (!understanding) return;
+    understanding = false;
+    publisher.enqueue('STEP_FINISHED', {
+      stepId: `step-understand-${publisher.runId}`,
+      stepName: publisher.stepName,
+    });
+  }
+
   function closeReasoningIfNeeded(): void {
-    if (!reasoningOpen) return;
-    reasoningOpen = false;
+    if (!reasoningMessageId) return;
     publisher.enqueue('REASONING_MESSAGE_END', { messageId: reasoningMessageId });
     publisher.enqueue('REASONING_END', { messageId: reasoningMessageId });
+    reasoningMessageId = undefined;
   }
 
   function closeTextIfNeeded(): void {
-    if (!textMessageOpen || !textMessageId) return;
+    if (!textMessageId) return;
     publisher.enqueue('TEXT_MESSAGE_END', { messageId: textMessageId });
-    textMessageOpen = false;
     textMessageId = undefined;
   }
 }

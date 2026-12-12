@@ -1,9 +1,8 @@
-import { detectInstalledAgents } from '@/cli/agent-detection';
-import { createBootstrapProfileConfig } from '@/cli/profile-bootstrap';
+import { detectInstalledAgents } from '@/agent/detection';
 import { agentKinds, isAgentKind } from '@/config/agent-kinds';
 import { resolveAppPaths } from '@/config/app-paths';
 import { setSecret } from '@/config/keystore';
-import type { AgentKind } from '@/config/profile-schema';
+import type { AgentKind } from '@/config/profile/schema';
 import {
   createRootConfig,
   loadRootConfig,
@@ -11,9 +10,10 @@ import {
   saveRootConfig,
   withConfigFileLock,
   writeActiveProfile,
-} from '@/config/profile-store';
+} from '@/config/profile/store';
 import { type AppConfig, secretKeyForApp, type TenantBrand } from '@/config/schema';
 import { buildEncryptedAccountConfig } from '@/config/store';
+import { createBootstrapProfileConfig } from '@/runtime/profile/factory';
 import { validateAppCredentials } from '@/utils/feishu-auth';
 
 import { HttpError } from './http';

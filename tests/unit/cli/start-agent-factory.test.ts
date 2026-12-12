@@ -8,9 +8,9 @@ import {
   assertReconnectAgentKindUnchanged,
   createRuntimeAgent,
 } from '@/cli/commands/start.js';
-import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile-schema.js';
+import { createDefaultProfileConfig, type ProfileConfig } from '@/config/profile/schema';
 import { checkRuntimeAgentAvailability } from '@/runtime/agent-runtime.js';
-import { createRuntimeProfileConfig } from '@/runtime/profile-runtime.js';
+import { createRuntimeProfileConfig } from '@/runtime/profile';
 
 describe('start runtime agent factory', () => {
   it('keeps Claude as the default runtime agent', () => {
@@ -86,8 +86,8 @@ describe('start runtime agent factory', () => {
 
   it('updates the process registry before releasing the old app lock during reconnect', async () => {
     // Reconnect ordering now lives in the supervisor's ManagedProfile.restart().
-    const source = await readFile(join(process.cwd(), 'src/runtime/supervisor.ts'), 'utf8');
-    const restartStart = source.indexOf('async restart()');
+    const source = await readFile(join(process.cwd(), 'src/runtime/managed-profile.ts'), 'utf8');
+    const restartStart = source.indexOf('private async restart()');
     const updateIndex = source.indexOf('updateEntry(', restartStart);
     const releaseIndex = source.indexOf('oldAppLock?.release()', restartStart);
 
@@ -111,7 +111,7 @@ describe('start runtime agent factory', () => {
     expect(shutdownIndex).toBeLessThan(exitIndex);
 
     // And each channel's teardown releases its runtime locks.
-    const sup = await readFile(join(process.cwd(), 'src/runtime/supervisor.ts'), 'utf8');
+    const sup = await readFile(join(process.cwd(), 'src/runtime/managed-profile.ts'), 'utf8');
     expect(sup).toContain('releaseRuntimeLocks(this.locks)');
   });
 
