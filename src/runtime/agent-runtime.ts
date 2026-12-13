@@ -5,6 +5,7 @@ import { type AgentAvailability, AgentPreflightError } from '@/agent/preflight';
 import type { AgentAdapter } from '@/agent/types';
 import { isAcpAgentKind, isAgentKind, localAgents } from '@/config/agent-kinds';
 import type { AppPaths } from '@/config/app-paths';
+import { nativePermissionMode } from '@/config/permissions';
 import type { AgentKind, ProfileConfig } from '@/config/profile/schema';
 
 import type { AcquiredRuntimeLock } from './locks';
@@ -45,6 +46,7 @@ export function createRuntimeAgent(
     return new AcpAdapter(kind, {
       binary,
       larkChannel,
+      permissionMode: kind === 'trae' ? undefined : nativePermissionMode(profileConfig.permissions, kind),
       sandbox: kind === 'trae' ? profileConfig.sandbox.defaultMode : undefined,
     });
   }

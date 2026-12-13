@@ -25,7 +25,7 @@ type ConfigSession = Pick<AcpSession, 'id' | 'state' | 'kind'> & {
 
 export async function setConfigOption(
   { rpc, id, state, kind }: ConfigSession,
-  category: 'model' | 'thought_level' | 'speed',
+  category: 'model' | 'thought_level' | 'speed' | 'mode',
   value?: string,
 ) {
   if (!value) return;

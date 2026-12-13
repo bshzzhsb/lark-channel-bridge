@@ -4,7 +4,7 @@ import { usesThreadSessions } from '@/agent/capability';
 import { statusCard } from '@/card/templates';
 import { requiresFullAccess } from '@/config/agent-kinds';
 import { profileAppPaths } from '@/config/config-ops';
-import { accessToClaudePermissionMode } from '@/config/permissions';
+import { accessToClaudePermissionMode, nativePermissionMode } from '@/config/permissions';
 import type { ProfileConfig } from '@/config/profile/schema';
 import { hasStructuredLarkCliUserAuth } from '@/lark-cli/identity-policy';
 import { canRunAdminCommand } from '@/policy/access';
@@ -16,9 +16,10 @@ import { effectiveWorkspaceCwd } from './workspace';
 export function runtimeAccessStatus(profileConfig: ProfileConfig): { label: string; value: string } {
   if (requiresFullAccess(profileConfig.agentKind)) {
     const access = profileConfig.permissions.defaultAccess;
+    const mode = nativePermissionMode(profileConfig.permissions, profileConfig.agentKind);
     return {
       label: 'access',
-      value: access === 'full' ? 'full（CLI 本机审批）' : `${access}（需要 full）`,
+      value: access === 'full' ? `full（审批 ${mode}）` : `${access}（需要 full）`,
     };
   }
   if (profileConfig.agentKind === 'claude') {

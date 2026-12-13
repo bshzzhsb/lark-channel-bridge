@@ -27,6 +27,7 @@ const send=obj=>console.log(JSON.stringify(obj));
 const rec=req=>require("node:fs").appendFileSync(log,JSON.stringify(req)+"\\n");
 rec({argv:process.argv.slice(2),home:process.env.CODEX_HOME,profile:process.env.LARK_CHANNEL_PROFILE});
 const configOptions=[{id:"model",category:"model",currentValue:"alpha",options:[{value:"alpha"},{value:"beta"}]},{id:"thinking",category:"thought_level",currentValue:"low",options:[{value:"low"},{value:"high"}]}];
+if(mode==='approval')configOptions.push({id:'agent-mode',category:'mode',currentValue:'default'});
 if(process.argv.includes('models')||process.argv.includes('list'))process.exit(0);
 let prompt;
 require("node:readline").createInterface({input:process.stdin}).on("line",line=>{
