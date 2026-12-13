@@ -151,7 +151,7 @@ function stubService(installed: boolean, running = false) {
     stop: vi.fn(ok),
     stopAndDisableAutostart: vi.fn<() => ReturnType<typeof ok> | Promise<ReturnType<typeof ok>>>(ok),
     disableAutostart: vi.fn(ok),
-    restart: vi.fn(ok),
+    restart: vi.fn<() => ReturnType<typeof ok> | Promise<ReturnType<typeof ok>>>(ok),
     waitUntilStopped: vi.fn(async () => true),
     deleteFile: vi.fn(async () => {}),
     describeStatus: () => '',
@@ -467,6 +467,45 @@ describe('standalone UI server / runtime operations', () => {
     ] });
     expect(inactive.restart).not.toHaveBeenCalled();
     expect(running.restart).toHaveBeenCalledOnce();
+  });
+
+  it('restarts a single running service in place without disabling autostart', async () => {
+    expect((await post('/api/profiles/restart', 'invalid', { profile: 'claude' })).status).toBe(401);
+    expect((await post('/api/profiles/restart', handle.token, { profile: 'work' })).status).toBe(409);
+
+    const adapter = stubService(true, true);
+    const previousId = online.get('claude')?.processId;
+    vi.mocked(adapter.restart).mockImplementation(async () => {
+      await workers.get('claude')!.stop();
+      await startWorker('claude');
+      return { ok: true, stderr: '' };
+    });
+
+    const response = await post('/api/profiles/restart', handle.token, { profile: 'claude' });
+    expect(response.status).toBe(200);
+    expect(await json(response)).toEqual({ ok: true, profile: 'claude' });
+    expect(adapter.restart).toHaveBeenCalledOnce();
+    expect(adapter.stopAndDisableAutostart).not.toHaveBeenCalled();
+    expect(online.get('claude')?.processId).toBeTruthy();
+    expect(online.get('claude')?.processId).not.toBe(previousId);
+  });
+
+  it('stops a foreground worker and starts its background service on single-profile restart', async () => {
+    const adapter = stubService(false, false);
+    const previousId = online.get('claude')?.processId;
+    vi.mocked(isAlive).mockReturnValue(false);
+    vi.mocked(adapter.start).mockImplementation(async () => {
+      await startWorker('claude');
+      return { ok: true, stderr: '' };
+    });
+
+    const response = await post('/api/profiles/restart', handle.token, { profile: 'claude' });
+    expect(response.status).toBe(200);
+    expect(await json(response)).toEqual({ ok: true, profile: 'claude' });
+    expect(adapter.install).toHaveBeenCalledOnce();
+    expect(adapter.start).toHaveBeenCalledOnce();
+    expect(online.get('claude')?.processId).toBeTruthy();
+    expect(online.get('claude')?.processId).not.toBe(previousId);
   });
 
   it('reports service errors without claiming the profile is online', async () => {

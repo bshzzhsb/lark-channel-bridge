@@ -4,7 +4,7 @@ import { toast } from "@/components/ui/sonner";
 import { apiGet, apiPost } from "@/lib/api";
 import type { ConfigView } from "@/lib/types";
 
-import { hasChanges, settingsPayload, syncRuntime } from "./draft";
+import { dirtySummary, hasChanges, requiresRestart, settingsPayload, syncRuntime } from "./draft";
 
 type Editor = { saved: ConfigView; draft: ConfigView; runtimeId?: string };
 
@@ -12,14 +12,19 @@ export function useConfig(profile?: string, runtimeId?: string) {
   const [editor, setEditor] = useState<Editor>();
   const [error, setError] = useState("");
   const [pending, setPending] = useState<"reload" | "save">();
+  // 记录“已保存但尚未重启生效”的运行实例 ID，重启后 runtimeId 变化即自动消解。
+  const [restartPending, setRestartPending] = useState<Record<string, string>>({});
   const path = profile && `/api/config?profile=${encodeURIComponent(profile)}`;
-  const cfg = editor?.draft.profile === profile ? editor?.draft : undefined;
-  const dirty = !!(cfg && editor && hasChanges(editor.saved, cfg));
-  const restart = editor?.saved.meeting.enabled !== cfg?.meeting.enabled ||
-    editor?.saved.meeting.pollIntervalMs !== cfg?.meeting.pollIntervalMs ||
-    (["agy", "doubao"] as const).some((kind) => {
-      return editor?.saved.permissions?.[kind]?.permissionMode !== cfg?.permissions?.[kind]?.permissionMode;
-    });
+  const saved = editor && editor.saved.profile === profile ? editor.saved : undefined;
+  const cfg = editor && editor.draft.profile === profile ? editor.draft : undefined;
+  const dirty = !!(cfg && saved && hasChanges(saved, cfg));
+  const dirtyInfo = saved && cfg
+    ? dirtySummary(saved, cfg)
+    : { tabs: [], count: 0, needsRestart: false };
+  const restart = dirtyInfo.needsRestart;
+  const restartRequired = Boolean(
+    profile && runtimeId && cfg?.live && restartPending[profile] === runtimeId,
+  );
   const synced = !!cfg && editor?.runtimeId === runtimeId;
 
   useEffect(() => {
@@ -31,8 +36,13 @@ export function useConfig(profile?: string, runtimeId?: string) {
     void apiGet<ConfigView>(path).then((next) => {
       if (cancelled) return;
       // 启停会改变运行实例，保留当前 Profile 在其他标签页中尚未保存的字段。
-      setEditor((current) => current && hasChanges(current.saved, current.draft)
-        ? { ...current, runtimeId, draft: syncRuntime(current.draft, next) }
+      setEditor((current) => current && current.draft.profile === profile && hasChanges(current.saved, current.draft)
+        ? {
+            ...current,
+            runtimeId,
+            saved: syncRuntime(current.saved, next),
+            draft: syncRuntime(current.draft, next),
+          }
         : { saved: next, draft: next, runtimeId });
     }).catch((e) => {
       if (!cancelled) setError(String(e.message ?? e));
@@ -53,6 +63,24 @@ export function useConfig(profile?: string, runtimeId?: string) {
       : current);
   }
 
+  // 访问控制即时落盘，同时同步 saved 与 draft，避免在别的页签点放弃修改时把规则回滚。
+  function syncAccess(access: ConfigView["access"]) {
+    setEditor((current) => current && current.draft.profile === profile
+      ? {
+          ...current,
+          saved: { ...current.saved, access },
+          draft: { ...current.draft, access },
+        }
+      : current);
+  }
+
+  function discard() {
+    setError("");
+    setEditor((current) => current && current.draft.profile === profile
+      ? { ...current, draft: current.saved }
+      : current);
+  }
+
   async function submit(action: "reload" | "save") {
     if (!path || pending || (action === "save" && !cfg)) return;
     if (action === "save" && cfg) {
@@ -62,6 +90,7 @@ export function useConfig(profile?: string, runtimeId?: string) {
         return;
       }
     }
+    const needRestart = Boolean(action === "save" && saved && cfg && requiresRestart(saved, cfg));
     setPending(action);
     try {
       const next = action === "save" && cfg
@@ -70,8 +99,18 @@ export function useConfig(profile?: string, runtimeId?: string) {
       setEditor({ saved: next, draft: next, runtimeId });
       setError("");
       if (action === "save") {
-        toast.success(restart
-          ? "已保存，部分设置需重启后生效"
+        if (!next.live) {
+          setRestartPending((prev) => {
+            if (!(next.profile in prev)) return prev;
+            const copy = { ...prev };
+            delete copy[next.profile];
+            return copy;
+          });
+        } else if (needRestart && runtimeId) {
+          setRestartPending((prev) => ({ ...prev, [next.profile]: runtimeId }));
+        }
+        toast.success(needRestart && next.live
+          ? "已保存，重启该 Profile 后生效"
           : next.live ? "已保存，立即生效" : "已保存，下次启动生效");
       }
     } catch (e) {
@@ -81,5 +120,8 @@ export function useConfig(profile?: string, runtimeId?: string) {
     }
   }
 
-  return { cfg, dirty, error, pending, change, submit, restart };
+  return {
+    cfg, saved, dirty, dirtyInfo, error, pending, change, syncAccess, discard, submit, restart,
+    restartRequired,
+  };
 }

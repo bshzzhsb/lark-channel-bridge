@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ConfigView, ProfileInfo } from '../../../web/src/lib/types';
-import { hasChanges, settingsPayload, syncRuntime } from '../../../web/src/views/config/draft';
+import { dirtySummary, hasChanges, requiresRestart, settingsPayload, syncRuntime } from '../../../web/src/views/config/draft';
 import { groupProfiles, selectProfile } from '../../../web/src/views/profiles/navigation';
 
 const profiles: ProfileInfo[] = [
@@ -80,5 +80,65 @@ describe('console settings drafts', () => {
   it('does not merge draft fields across profile boundaries', () => {
     const next = { ...saved, profile: 'backend', agentKind: 'codex' as const };
     expect(syncRuntime({ ...saved, model: 'custom' }, next)).toBe(next);
+  });
+
+  it('tracks dirty tabs, change counts, and restart requirements accurately', () => {
+    expect(dirtySummary(saved, saved)).toEqual({ tabs: [], count: 0, needsRestart: false });
+
+    const generalDraft: ConfigView = {
+      ...saved,
+      mode: 'team',
+      model: 'custom',
+      permissions: { defaultAccess: 'full', maxAccess: 'full', agy: { permissionMode: 'default' } },
+    };
+    expect(dirtySummary(saved, generalDraft)).toEqual({
+      tabs: ['general'],
+      count: 5,
+      needsRestart: true,
+    });
+    expect(requiresRestart(saved, generalDraft)).toBe(true);
+
+    const meetingDraft: ConfigView = {
+      ...saved,
+      meeting: { ...saved.meeting, enabled: true, trigger: 'hi' },
+    };
+    expect(dirtySummary(saved, meetingDraft)).toEqual({
+      tabs: ['meeting'],
+      count: 2,
+      needsRestart: true,
+    });
+
+    const pollDraft: ConfigView = {
+      ...saved,
+      meeting: { ...saved.meeting, pollIntervalMs: 8000 },
+    };
+    expect(dirtySummary(saved, pollDraft)).toEqual({
+      tabs: ['advanced'],
+      count: 1,
+      needsRestart: true,
+    });
+
+    const multiTabDraft: ConfigView = {
+      ...saved,
+      showToolCalls: true,
+      meeting: { ...saved.meeting, autoJoinOnInvite: true, pollIntervalMs: 8000 },
+      agentStopGraceMs: 2500,
+    };
+    expect(dirtySummary(saved, multiTabDraft)).toEqual({
+      tabs: ['general', 'meeting', 'advanced'],
+      count: 4,
+      needsRestart: true,
+    });
+
+    const accessOnlyChange: ConfigView = {
+      ...saved,
+      live: true,
+      access: { ...saved.access, allowedUsers: ['ou_1'] },
+    };
+    expect(dirtySummary(saved, accessOnlyChange)).toEqual({
+      tabs: [],
+      count: 0,
+      needsRestart: false,
+    });
   });
 });

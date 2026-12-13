@@ -6,7 +6,7 @@ import type { BotInfo, ProfileInfo, ProfileRestartResult, Status } from "@/lib/t
 
 import { selectProfile } from "./navigation";
 
-type Action = "activate" | "start" | "stop" | "restart-all";
+type Action = "activate" | "start" | "stop" | "restart" | "restart-all";
 
 export function useFleet(initialProfile?: string) {
   const [profiles, setProfiles] = useState<ProfileInfo[]>();
@@ -53,15 +53,21 @@ export function useFleet(initialProfile?: string) {
   const profile = profiles?.find((p) => p.name === selected);
 
   async function run(action: Action) {
-    if (busy || !profile) return;
+    if (busy) return;
+    if (action !== "restart-all" && !profile) return;
     setBusy(action);
     try {
       if (action === "restart-all") {
         const response = await apiPost<{ results: ProfileRestartResult[] }>("/api/profiles/restart-all", {});
         setResults(response.results);
       } else {
-        await apiPost(`/api/profiles/${action}`, { profile: profile.name });
-        toast.success(action === "activate" ? `已将 ${profile.name} 设为默认 Profile` : `已${action === "start" ? "启动" : "停止"} ${profile.name}`);
+        const name = profile!.name;
+        await apiPost(`/api/profiles/${action}`, { profile: name });
+        const message =
+          action === "activate" ? `已将 ${name} 设为默认 Profile` :
+          action === "restart" ? `已重启 ${name}` :
+          `已${action === "start" ? "启动" : "停止"} ${name}`;
+        toast.success(message);
       }
     } catch (e) {
       toast.error(String((e as Error).message ?? e));

@@ -13,7 +13,7 @@ export type MyChatsProps = {
   profile: string;
   open: boolean;
   added: string[];
-  onPick: (id: string, name?: string) => void;
+  onPick: (id: string, name?: string, opts?: { silent?: boolean }) => Promise<boolean>;
 };
 
 // 授权、搜索和分页共用同一份群列表。补充授权后只重试此前选中的群。
@@ -26,6 +26,7 @@ export function useMyChats({ profile, open, onPick }: Omit<MyChatsProps, "added"
   const [error, setError] = useState<string | null>(null);
   const [login, setLogin] = useState<DeviceLogin | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pullingId, setPullingId] = useState<string | null>(null);
   // A chat we couldn't add yet because the add-member scope was missing; retried
   // after the user grants it. Also drives the authorize-prompt wording.
   const [pendingPull, setPendingPull] = useState<string | null>(null);
@@ -116,6 +117,7 @@ export function useMyChats({ profile, open, onPick }: Omit<MyChatsProps, "added"
 
   async function pullBot(id: string) {
     setBusy(true);
+    setPullingId(id);
     try {
       const r = await apiPost<{ ok: boolean; pending?: boolean; needAuth?: boolean; message?: string }>(
         "/api/chats/add-bot",
@@ -135,8 +137,8 @@ export function useMyChats({ profile, open, onPick }: Omit<MyChatsProps, "added"
       if (r.pending) {
         toast.success("已申请，等待群主/管理员通过");
       } else {
-        onPick(id, chats?.find((c) => c.id === id)?.name);
-        toast.success("已把 bot 拉进群，并加入允许列表");
+        const addedOk = await onPick(id, chats?.find((c) => c.id === id)?.name, { silent: true });
+        if (addedOk) toast.success("已把 bot 拉进群，并加入允许列表");
       }
       // Mark it in-place so the row updates without losing the current page.
       setChats((prev) => prev?.map((c) => (c.id === id ? { ...c, botInIt: true } : c)) ?? prev);
@@ -144,6 +146,7 @@ export function useMyChats({ profile, open, onPick }: Omit<MyChatsProps, "added"
       toast.error(String((e as Error).message ?? e));
     } finally {
       setBusy(false);
+      setPullingId(null);
     }
   }
 
@@ -157,5 +160,6 @@ export function useMyChats({ profile, open, onPick }: Omit<MyChatsProps, "added"
     list: { chats, nextToken, query, setQuery, listing, fetchChats, pullBot },
     error,
     busy,
+    pullingId,
   };
 }

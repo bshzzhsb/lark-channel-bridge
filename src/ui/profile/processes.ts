@@ -6,7 +6,7 @@ import { loadRootConfig } from '@/config/profile/store';
 import { isComplete } from '@/config/schema';
 import { serviceProfileId } from '@/daemon/paths';
 import { prepareProfileService } from '@/daemon/prepare-profile';
-import { getServiceAdapter, matchesProfileService } from '@/daemon/service-adapter';
+import { getServiceAdapter, matchesProfileService, type ServiceAdapter } from '@/daemon/service-adapter';
 import { acquireProfileRuntimeLock, checkRuntimeLock, RuntimeLockConflictError } from '@/runtime/locks';
 import { resolveProfileRuntime } from '@/runtime/profile';
 import { isAlive, type ProcessEntry, readLiveEntries } from '@/runtime/registry';
@@ -57,51 +57,119 @@ export class ProfileProcesses {
   }
 
   start(profile: string): Promise<void> {
+    return this.serialize(profile, () => this.startService(profile));
+  }
+
+  /** 重启运行中的 Profile：后台服务就地重启并保留自启，前台进程先停后转为后台启动。 */
+  restart(profile: string): Promise<void> {
     return this.serialize(profile, async () => {
-      if (await this.find(profile)) return;
+      const entry = await this.find(profile);
+      if (!entry) throw new HttpError(409, 'profile 未运行');
+
       const paths = this.paths(profile);
+      const endpoint = await this.endpoint(entry);
       const adapter = getServiceAdapter(profile, ['run', '--profile', profile], paths.rootDir);
-      if (!adapter) throw new HttpError(400, '当前系统不支持后台运行');
-      const installed = adapter.fileExists();
-      if (installed && !(await matchesProfileService(profile, paths.rootDir))) {
-        throw new HttpError(409, '同名后台服务指向其他配置目录或启动命令');
-      }
-      if (!installed || !adapter.isRunning()) {
-        const runtime = await resolveProfileRuntime({
-          config: paths.configFile,
-          profile,
-          allowBootstrap: false,
-        });
-        if (!isComplete(runtime.cfg)) throw new HttpError(400, `profile 配置不完整：${profile}`);
-        await this.assertUnlocked(paths.profileLockFile);
-        await this.assertUnlocked(paths.appLockFile(runtime.cfg.accounts.app.id));
-        await prepareProfileService(runtime);
-        if (!installed) await adapter.install();
-        const result = await adapter.start();
+      const ownership = await this.inspectServiceOwnership(profile, paths.rootDir, adapter, entry, endpoint);
+
+      if (ownership?.kind === 'owned') {
+        if (!ownership.matches) throw new HttpError(409, '后台服务的配置目录或启动命令已变化');
+        const result = await ownership.adapter.restart();
         if (!result.ok)
-          throw new HttpError(502, result.stderr.trim() || `${adapter.platformName} 启动失败`);
+          throw new HttpError(502, result.stderr.trim() || `${ownership.adapter.platformName} 重启失败`);
+        if (!(await this.waitForServiceReady(profile, ownership.adapter, entry.id)))
+          throw new HttpError(504, `后台服务未在规定时间内上线，请查看 ${ownership.adapter.platformName} 日志`);
+        return;
       }
 
-      const ready = await this.waitFor(async () => {
-        const entry = await this.find(profile);
-        if (!entry) return false;
-        const endpoint = await this.endpoint(entry);
-        const pid = adapter.parseStatus(adapter.describeStatus()).pid;
-        if (pid && Number(pid) !== entry.pid) return false;
-        if (!pid && endpoint?.serviceId !== serviceProfileId(profile)) return false;
-        if (endpoint) {
-          return (
-            (
-              await callLocal(endpoint, INTERNAL_ROUTES.health, 'GET', undefined, 1000).catch(
-                () => undefined,
-              )
-            )?.status === 200
-          );
-        }
-        return Boolean(entry.botName);
+      if (!adapter) throw new HttpError(400, '当前系统不支持后台运行，请在终端手动重启');
+      if (ownership && !ownership.matches) throw new HttpError(409, '同名后台服务指向其他配置目录或启动命令');
+
+      await this.stopForeground(entry, endpoint);
+      await this.waitUntilExited(profile, entry.pid);
+      await this.startService(profile);
+    });
+  }
+
+  private async inspectServiceOwnership(
+    profile: string,
+    rootDir: string,
+    adapter: ServiceAdapter | null,
+    entry?: ProcessEntry,
+    endpoint?: UiSidecar,
+  ) {
+    if (!adapter?.fileExists()) return undefined;
+    const matches = await matchesProfileService(profile, rootDir);
+    const running = adapter.isRunning();
+    const pid = running ? adapter.parseStatus(adapter.describeStatus()).pid : undefined;
+    const ownsProcess = Boolean(
+      entry && (pid ? Number(pid) === entry.pid : endpoint?.serviceId === serviceProfileId(profile)),
+    );
+    if (ownsProcess || (!entry && matches)) {
+      return { kind: 'owned' as const, adapter, matches, active: running || ownsProcess };
+    }
+    if (entry && running && !pid && (matches || endpoint?.serviceId)) {
+      throw new HttpError(409, '无法确认后台服务归属，请用当前版本重新注册该 profile 的后台服务');
+    }
+    return { kind: 'other' as const, adapter, matches, active: false };
+  }
+
+  private async waitUntilExited(profile: string, pid: number): Promise<void> {
+    if (!(await this.waitFor(async () => !isAlive(pid) && !(await this.find(profile))))) {
+      throw new HttpError(504, 'profile 未在规定时间内退出');
+    }
+  }
+
+  private async startService(profile: string): Promise<void> {
+    if (await this.find(profile)) return;
+    const paths = this.paths(profile);
+    const adapter = getServiceAdapter(profile, ['run', '--profile', profile], paths.rootDir);
+    if (!adapter) throw new HttpError(400, '当前系统不支持后台运行');
+    const installed = adapter.fileExists();
+    if (installed && !(await matchesProfileService(profile, paths.rootDir))) {
+      throw new HttpError(409, '同名后台服务指向其他配置目录或启动命令');
+    }
+    if (!installed || !adapter.isRunning()) {
+      const runtime = await resolveProfileRuntime({
+        config: paths.configFile,
+        profile,
+        allowBootstrap: false,
       });
-      if (!ready)
-        throw new HttpError(504, `后台服务未在规定时间内上线，请查看 ${adapter.platformName} 日志`);
+      if (!isComplete(runtime.cfg)) throw new HttpError(400, `profile 配置不完整：${profile}`);
+      await this.assertUnlocked(paths.profileLockFile);
+      await this.assertUnlocked(paths.appLockFile(runtime.cfg.accounts.app.id));
+      await prepareProfileService(runtime);
+      if (!installed) await adapter.install();
+      const result = await adapter.start();
+      if (!result.ok)
+        throw new HttpError(502, result.stderr.trim() || `${adapter.platformName} 启动失败`);
+    }
+
+    if (!(await this.waitForServiceReady(profile, adapter)))
+      throw new HttpError(504, `后台服务未在规定时间内上线，请查看 ${adapter.platformName} 日志`);
+  }
+
+  private async waitForServiceReady(
+    profile: string,
+    adapter: ServiceAdapter,
+    previousId?: string,
+  ): Promise<boolean> {
+    return this.waitFor(async () => {
+      const entry = await this.find(profile);
+      if (!entry || (previousId && entry.id === previousId)) return false;
+      const endpoint = await this.endpoint(entry);
+      const pid = adapter.parseStatus(adapter.describeStatus()).pid;
+      if (pid && Number(pid) !== entry.pid) return false;
+      if (!pid && endpoint?.serviceId !== serviceProfileId(profile)) return false;
+      if (endpoint) {
+        return (
+          (
+            await callLocal(endpoint, INTERNAL_ROUTES.health, 'GET', undefined, 1000).catch(
+              () => undefined,
+            )
+          )?.status === 200
+        );
+      }
+      return Boolean(entry.botName);
     });
   }
 
@@ -111,37 +179,22 @@ export class ProfileProcesses {
       const paths = this.paths(profile);
       const endpoint = entry && (await this.endpoint(entry));
       const adapter = getServiceAdapter(profile, undefined, paths.rootDir);
+      const ownership = await this.inspectServiceOwnership(profile, paths.rootDir, adapter, entry, endpoint);
 
-      if (adapter?.fileExists()) {
-        const matches = await matchesProfileService(profile, paths.rootDir);
-        const running = adapter.isRunning();
-        const pid = running ? adapter.parseStatus(adapter.describeStatus()).pid : undefined;
-        const ownsProcess =
-          entry && (pid ? Number(pid) === entry.pid : endpoint?.serviceId === serviceProfileId(profile));
-        if (ownsProcess || (!entry && matches)) {
-          if (!matches) throw new HttpError(409, '后台服务的配置目录或启动命令已变化');
-          const result = await (running || ownsProcess
-            ? adapter.stopAndDisableAutostart()
-            : adapter.disableAutostart());
-          if (!result.ok)
-            throw new HttpError(502, result.stderr.trim() || `${adapter.platformName} 停止失败`);
-          if (!(await adapter.waitUntilStopped()))
-            throw new HttpError(504, '后台服务未在规定时间内退出');
-        } else if (entry && running && !pid && (matches || endpoint?.serviceId)) {
-          throw new HttpError(409, '无法确认后台服务归属，请用当前版本重新注册该 profile 的后台服务');
-        } else if (entry) {
-          await this.stopForeground(entry, endpoint);
-        }
+      if (ownership?.kind === 'owned') {
+        if (!ownership.matches) throw new HttpError(409, '后台服务的配置目录或启动命令已变化');
+        const result = await (ownership.active
+          ? ownership.adapter.stopAndDisableAutostart()
+          : ownership.adapter.disableAutostart());
+        if (!result.ok)
+          throw new HttpError(502, result.stderr.trim() || `${ownership.adapter.platformName} 停止失败`);
+        if (!(await ownership.adapter.waitUntilStopped()))
+          throw new HttpError(504, '后台服务未在规定时间内退出');
       } else if (entry) {
         await this.stopForeground(entry, endpoint);
       }
 
-      if (
-        entry &&
-        !(await this.waitFor(async () => !isAlive(entry.pid) && !(await this.find(profile))))
-      ) {
-        throw new HttpError(504, 'profile 未在规定时间内退出');
-      }
+      if (entry) await this.waitUntilExited(profile, entry.pid);
     });
   }
 

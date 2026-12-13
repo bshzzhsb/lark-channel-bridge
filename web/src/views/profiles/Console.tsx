@@ -9,7 +9,7 @@ import type { ProfileRestartResult } from "@/lib/types";
 
 import { useConfig } from "../config/useConfig";
 import { OnboardWizard } from "../OnboardWizard";
-import { ProfileTabs } from "./ProfileTabs";
+import { type ProfileTab, ProfileTabs } from "./ProfileTabs";
 import { RuntimeHeader } from "./RuntimeHeader";
 import { Sidebar } from "./Sidebar";
 import { useFleet } from "./useFleet";
@@ -24,10 +24,13 @@ export function Console({ initialProfile }: { initialProfile?: string }) {
   const editor = useConfig(profile?.name, bots[0]?.id);
   const [drawer, setDrawer] = useState(false);
   const [wide, setWide] = useState(desktop.matches);
+  const [tab, setTab] = useState<ProfileTab>("overview");
   const [creating, setCreating] = useState(false);
   const [stopTarget, setStopTarget] = useState<string>();
+  const [confirmRestartAll, setConfirmRestartAll] = useState(false);
   const [destination, setDestination] = useState<Destination>();
   const disabled = !!(busy || editor.pending);
+  const onlineProfiles = profiles?.filter((p) => p.running) ?? [];
 
   // 切换断点时关闭抽屉，只挂载一份导航，确保当前选项滚动到可见区域。
   useEffect(() => {
@@ -66,7 +69,7 @@ export function Console({ initialProfile }: { initialProfile?: string }) {
       restarting={busy === "restart-all"}
       onSelect={(name) => request({ type: "select", name })}
       onCreate={create}
-      onRestart={() => { setDrawer(false); void run("restart-all"); }}
+      onRestart={() => { setDrawer(false); setConfirmRestartAll(true); }}
     />
   );
 
@@ -97,9 +100,11 @@ export function Console({ initialProfile }: { initialProfile?: string }) {
           {profile ? (
             <>
               <RuntimeHeader profile={profile} bots={bots} pending={busy || editor.pending}
-                onActivate={() => void run("activate")} onToggle={() => profile.running ? setStopTarget(profile.name) : void run("start")} />
-              <ProfileTabs key={profile.name} profile={profile.name} editor={editor} runtimeId={bots[0]?.id}
-                onReload={() => request({ type: "reload" })} />
+                onActivate={() => void run("activate")} onRestart={() => void run("restart")}
+                onToggle={() => profile.running ? setStopTarget(profile.name) : void run("start")} />
+              <ProfileTabs key={profile.name} profile={profile.name} tab={tab} onTabChange={setTab}
+                editor={editor} runtimeId={bots[0]?.id} restarting={busy === "restart"}
+                onReload={() => request({ type: "reload" })} onRestart={() => void run("restart")} />
             </>
           ) : !fleet.error && (
             <div className="m-auto space-y-4 text-center text-sm text-muted-foreground">
@@ -132,6 +137,24 @@ export function Console({ initialProfile }: { initialProfile?: string }) {
           <DialogFooter>
             <Button variant="outline" onClick={() => setDestination(undefined)}>取消</Button>
             <Button variant="destructive" onClick={() => destination && navigate(destination)}>放弃修改</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={confirmRestartAll} onOpenChange={setConfirmRestartAll}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>重启所有后台服务？</DialogTitle>
+            <DialogDescription>
+              {onlineProfiles.length > 0
+                ? `即将依次重启以下 ${onlineProfiles.length} 个在线 Profile（${onlineProfiles.map((p) => p.name).join("、")}）。重启期间对应机器人会短暂离线。`
+                : "当前没有在线的 Profile，执行后会跳过未运行的后台服务。"}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmRestartAll(false)}>取消</Button>
+            <Button disabled={disabled}
+              onClick={() => { setConfirmRestartAll(false); void run("restart-all"); }}>确认全部重启</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

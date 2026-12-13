@@ -1,14 +1,14 @@
 import { QRCodeSVG } from "qrcode.react";
+import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { toast } from "@/components/ui/sonner";
 
 import { LIST_SCOPES, type MyChatsProps, useMyChats } from "./useMyChats";
 
 export function MyChatsPane({ profile, open, added, onPick }: MyChatsProps) {
-  const { auth, list, error, busy } = useMyChats({ profile, open, onPick });
+  const { auth, list, error, busy, pullingId } = useMyChats({ profile, open, onPick });
   const { status, login, pendingPull, canList, startAuth, completeAuth, cancelAuth } = auth;
 
   // Device flow in progress (either the initial view-groups grant, or the
@@ -70,7 +70,7 @@ export function MyChatsPane({ profile, open, added, onPick }: MyChatsProps) {
   return (
     <ChatSearch
       list={list}
-      busy={busy}
+      pullingId={pullingId}
       error={error}
       userName={status?.userName}
       added={added}
@@ -81,14 +81,15 @@ export function MyChatsPane({ profile, open, added, onPick }: MyChatsProps) {
 
 function ChatSearch({
   list,
-  busy,
+  pullingId,
   error,
   userName,
   added,
   onPick,
 }: Pick<MyChatsProps, "added" | "onPick"> &
-  Pick<ReturnType<typeof useMyChats>, "list" | "busy" | "error"> & { userName?: string }) {
+  Pick<ReturnType<typeof useMyChats>, "list" | "pullingId" | "error"> & { userName?: string }) {
   const { chats, nextToken, query, setQuery, listing, fetchChats, pullBot } = list;
+  const [pickingId, setPickingId] = useState<string | null>(null);
   const addedSet = new Set(added);
 
   return (
@@ -123,8 +124,8 @@ function ChatSearch({
                 <div className="truncate font-mono text-xs text-muted-foreground">{c.id}</div>
               </div>
               {!c.botInIt && (
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => pullBot(c.id)}>
-                  拉bot进群
+                <Button size="sm" variant="ghost" disabled={pullingId !== null} onClick={() => void pullBot(c.id)}>
+                  {pullingId === c.id ? "拉入中…" : "拉bot进群"}
                 </Button>
               )}
               {addedSet.has(c.id) ? (
@@ -133,12 +134,17 @@ function ChatSearch({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    onPick(c.id, c.name);
-                    toast.success("添加成功");
+                  disabled={pickingId === c.id || pullingId === c.id}
+                  onClick={async () => {
+                    setPickingId(c.id);
+                    try {
+                      await onPick(c.id, c.name);
+                    } finally {
+                      setPickingId(null);
+                    }
                   }}
                 >
-                  添加
+                  {pickingId === c.id ? "添加中…" : "添加"}
                 </Button>
               )}
             </div>
