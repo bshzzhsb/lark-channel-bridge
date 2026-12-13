@@ -32,6 +32,7 @@ interface ReplyInput {
   request: ImRunRequest;
   prepared: {
     chatId: string;
+    requestedModel?: string;
     lastMsg: NormalizedMessage;
     sendOpts: { replyTo: string; replyInThread?: boolean };
   };
@@ -108,6 +109,7 @@ function createReplySession(input: ReplyInput) {
     consumeRun({
       handle: flow.execution.handle,
       events: resolveMessages(flow.execution.subscribe(), mode),
+      requestedModel: prepared.requestedModel,
       scope,
       idleTimeoutMs: input.idleTimeoutMs,
       recordSession: input.recordSession,

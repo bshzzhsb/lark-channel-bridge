@@ -19,7 +19,7 @@
 
 ## 前置条件
 
-- Node.js **>= 20.12.0**
+- Node.js **>= 24.0.0**
 - 本机至少安装并登录一个 agent：
   - Claude Code：`claude`，安装说明：https://docs.anthropic.com/en/docs/claude-code/quickstart
   - Codex CLI：`codex`，安装说明：https://developers.openai.com/codex/cli
@@ -134,21 +134,43 @@ lark-channel-bridge status --profile codex
 ### 本地 Web 控制台
 
 ```bash
-lark-channel-bridge web-ui       # 启动或复用后台控制台，打印访问地址
-lark-channel-bridge ui           # 在浏览器打开已运行的控制台
-lark-channel-bridge ui --print   # 打印访问地址
-lark-channel-bridge web-ui stop  # 只停止控制台
+lark-channel-bridge ui start  # 启动或复用后台控制台，打印访问地址
+lark-channel-bridge ui open   # 在浏览器打开已运行的控制台
+lark-channel-bridge ui url    # 打印访问地址
+lark-channel-bridge ui stop   # 只停止控制台
 ```
 
 没有 profile 时也可以启动控制台，并通过页面创建第一个 profile。控制台管理当前 `LARK_CHANNEL_HOME` 下的 profile，普通 `run` 和后台 `start` 启动的 bot 都可见，在线修改即时生效。通过页面启动 profile 会创建或复用系统后台服务并启用开机自启，停止后台服务时会关闭自启。关闭控制台后 bot 继续运行。
 
-在 Profiles 列表点击「重启所有后台 Profile」可批量重启正在运行的后台服务，并查看结果。
+侧边栏按 Agent 类型列出 Profile。选择一个 Profile 即可查看运行状态、启动或停止机器人，并切换「概览」「常规设置」「会议」「访问控制」「日志」标签页。页面选择不会改变 CLI 默认 Profile。窄屏下点击左上角菜单打开侧边栏。
+
+「常规设置」和「会议」共用一份草稿，切换标签页时保留修改。切换 Profile 前请先保存。会议智能体开关需重启后生效，访问控制规则会直接保存。点击侧边栏底部的「重启所有后台服务」可批量重启正在运行的后台服务并查看结果。
+
+- **概览**默认展示当前小时及之前 23 个小时，也可查看含今天在内的 7 天或 30 天。控制台每 15 秒从该 Profile 的本地 SQLite 数据库刷新，离线仍可查看。消息数按批次中的消息条数计算，多条消息可能合并为一次运行。成功率为成功次数除以全部已结束的运行次数，分母包括失败、超时和中断。
+- **耗时与用量**仅统计日志中实际记录的数值。平均耗时和 P95 对应 Agent 事件消费阶段，不含排队和最终消息投递。模型优先显示 Agent 返回的值，缺失时使用请求值。旧日志中已脱敏的 Token 数无法恢复，费用和用量取决于 Agent 是否上报。升级后需重启机器人才能写入新字段。
+- **日志**每 2 秒读取新增记录，默认从今天和昨天的日志尾部读取，每个文件最多 512 KiB，页面保留最近 1,000 条。可按级别、模块、关键词或 Trace ID 筛选。展开一条记录会暂停滚动，可查看 JSON 或追踪当天同一 Trace 的记录。点击概览中的异常也可跳转。清屏仅清空当前视图，下载会导出当前筛选结果的脱敏 JSONL。分享前请检查自由文本中的业务信息。
+
+每个 Profile 使用独立的 `~/.lark-channel/profiles/<profile>/stats.db`，由 Node.js 24 内置的 SQLite 管理。升级后请重启机器人和控制台。机器人直接写入新事件，启动和看板刷新时会从现有 JSONL 日志增量导入完整记录并去重。统计指标和脱敏异常摘要长期保留，不随日志过期删除。数据库不可用时，看板临时使用剩余日志，统计可能不完整，恢复后自动补录。
+
+#### 内网 HTTPS 访问
+
+控制台固定监听 `http://127.0.0.1:8443`。如需内网访问，请在本机独立部署 HTTPS 反向代理，转发到该地址，保留外部 Host（含端口），设置 `X-Forwarded-Proto: https`，并限制可信来源。证书和代理的启停由外部管理。
+
+```bash
+lark-channel-bridge ui stop
+lark-channel-bridge ui start --public-origin https://192.168.1.10:8188
+lark-channel-bridge ui url --network
+```
+
+参数仅用于允许指定的外部来源。输出的链接包含管理令牌，请妥善保管。
+
+#### 旧版本迁移
 
 旧版用过 `start --web-ui` 的用户，可以在升级前用旧版本执行 `unregister --web-ui` 清理旧注册。如果已经升级，可以用新版直接清理旧 `supervisor` 服务。如果也有名为 `supervisor` 的 profile，先确认注册的服务执行的是 `run --web-ui` 再清理。
 
 ```bash
 lark-channel-bridge unregister --profile supervisor
-lark-channel-bridge web-ui
+lark-channel-bridge ui start
 ```
 
 请使用注册旧服务时的系统用户和 `LARK_CHANNEL_HOME`。清理时会停止旧控制台托管的 bot。随后可在新控制台启动这些 profile，或执行 `start --profile <name>`，原配置和会话会继续沿用。仍在运行旧版二进制的 bot 需重启一次才能即时应用设置。若控制台无法确认旧 Windows 任务的归属，用新版执行 `start --profile <name>` 重新注册该任务。

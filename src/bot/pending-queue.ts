@@ -1,13 +1,14 @@
 import type { NormalizedMessage } from '@larksuite/channel';
 
-import { log } from '@/core/logger';
+import { currentTraceId, log } from '@/core/logger';
 
 interface PendingEntry {
   messages: NormalizedMessage[];
+  traceId?: string;
   timer?: NodeJS.Timeout;
 }
 
-export type FlushHandler = (scope: string, batch: NormalizedMessage[]) => void;
+export type FlushHandler = (scope: string, batch: NormalizedMessage[], traceId?: string) => void;
 
 /**
  * Per-scope debounce queue. `scope` is the session scope string (typically
@@ -42,6 +43,8 @@ export class PendingQueue {
     }
     this.map.set(scope, {
       messages: [msg],
+      // 防抖定时器可能由其他消息或上一次运行重新调度，批次始终沿用首条消息的追踪标识。
+      traceId: currentTraceId(),
       timer: this.blocked.has(scope) ? undefined : this.armTimer(scope),
     });
     return 1;
@@ -101,7 +104,7 @@ export class PendingQueue {
     if (!entry) return;
     this.map.delete(scope);
     try {
-      this.onFlush(scope, entry.messages);
+      this.onFlush(scope, entry.messages, entry.traceId);
     } catch (err) {
       log.fail('queue', err, { scope, batchSize: entry.messages.length });
     }

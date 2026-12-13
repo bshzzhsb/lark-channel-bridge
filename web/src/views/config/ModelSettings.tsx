@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -80,8 +81,9 @@ export function ModelSettings({
   }
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-2">
+    <section className="settings-section">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <h2>模型设置</h2>
         <span className="text-xs text-muted-foreground">
           {loading ? "正在查询模型…" : data?.protocol}
           {data &&
@@ -90,18 +92,20 @@ export function ModelSettings({
               .filter(Boolean)
               .map((v) => " · " + v)}
         </span>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={loading}
-          onClick={() => setRefresh((v) => v + 1)}
-        >
-          刷新模型
-        </Button>
-        <Button type="button" size="sm" variant="ghost" onClick={() => pick("")}>
-          恢复默认
-        </Button>
+        <div className="ml-auto flex gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            disabled={loading}
+            onClick={() => setRefresh((v) => v + 1)}
+          >
+            <RefreshCw className={loading ? "animate-spin" : ""} />刷新模型
+          </Button>
+          <Button type="button" size="sm" variant="ghost" onClick={() => pick("")}>
+            恢复默认
+          </Button>
+        </div>
       </div>
       {problem && <div className="text-xs text-destructive">{problem}</div>}
       <Field
@@ -111,7 +115,7 @@ export function ModelSettings({
             ? cfg.model
               ? "ACP 未返回模型列表。已保留原设置，可点击恢复默认清除。"
               : "ACP 未返回模型列表，将使用 Agent 默认模型。"
-            : "选择列表中的模型或输入自定义 ID。留空跟随 CLI 默认设置，保存后下一轮生效。"
+            : "选择模型或输入自定义 ID。留空跟随 CLI 默认值，保存后下一轮生效。"
         }
       >
         <Input
@@ -131,7 +135,7 @@ export function ModelSettings({
         </datalist>
       </Field>
       {selected?.contextWindow && (
-        <p className="text-xs">上下文窗口 {selected.contextWindow.toLocaleString()} tokens</p>
+        <p className="text-xs text-muted-foreground">上下文窗口 {selected.contextWindow.toLocaleString()} tokens</p>
       )}
       {selected?.reasoningEfforts?.length || cfg.reasoningEffort ? (
         <Field label="推理强度">
@@ -163,6 +167,6 @@ export function ModelSettings({
           />
         </Field>
       )}
-    </div>
+    </section>
   );
 }

@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
@@ -14,7 +13,7 @@ import type { MeetingConfig, MeetingPreflight, MeetingsView } from "@/lib/types"
 import { Field, SelectRow, ToggleRow } from "./FormFields";
 import { MeetingPreflightPanel } from "./MeetingPreflightPanel";
 
-// 会议状态独立于设置草稿。开关启用期间轮询实时数据，关闭或切换机器人时清理定时器。
+// 会议状态独立于设置草稿。只在会议标签页可见且开关启用时轮询。
 function useMeetingStatus(profile: string, enabled: boolean) {
   const [live, setLive] = useState<MeetingsView | null>(null);
   const [pre, setPre] = useState<MeetingPreflight | null>(null);
@@ -44,7 +43,6 @@ function useMeetingStatus(profile: string, enabled: boolean) {
     if (!enabled) return;
     void load();
     void preflight();
-    // Sessions and push counters move on their own; poll while the card is open.
     const timer = setInterval(() => void load(), 5000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -85,12 +83,7 @@ function useMeetingStatus(profile: string, enabled: boolean) {
   return { live, pre, checking, joinNo, setJoinNo, busy, preflight, join, leave };
 }
 
-/**
- * In-meeting agent ("智能体入会"). Settings plus a live view of the joined
- * meetings — including whether `vc.bot.*` pushes are actually arriving, which
- * is the one thing that can't be verified from code alone.
- */
-export function MeetingCard({
+export function MeetingSettings({
   profile,
   cfg,
   onChange,
@@ -105,12 +98,12 @@ export function MeetingCard({
   const set = <K extends keyof MeetingConfig>(k: K, v: MeetingConfig[K]) => onChange({ ...cfg, [k]: v });
 
   return (
-    <Card>
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle>会议智能体</CardTitle>
-        <Switch checked={cfg.enabled} onCheckedChange={(v) => set("enabled", v)} />
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <section className="settings-section">
+      <div className="flex items-center justify-between">
+        <h2>会议智能体</h2>
+        <Switch aria-label="启用会议智能体" checked={cfg.enabled} onCheckedChange={(v) => set("enabled", v)} />
+      </div>
+      <div className="space-y-5">
         <p className="text-xs text-muted-foreground">
           让 bot 作为参会人加入飞书会议，读字幕/弹幕并作答。需要应用已开通内测与
           <span className="font-mono"> vc:meeting.bot.join:write</span>。开关变更后需重启该 profile 生效。
@@ -120,7 +113,7 @@ export function MeetingCard({
           <>
             <MeetingPreflightPanel pre={pre} checking={checking} onRecheck={preflight} />
 
-            <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-5">
               <Field label="回答发到哪">
                 <SelectRow
                   value={cfg.respondIn}
@@ -139,7 +132,7 @@ export function MeetingCard({
                 <Input value={cfg.trigger} onChange={(e) => set("trigger", e.target.value)} />
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-5">
               <Field label="字幕上下文条数（10-2000）">
                 <Input
                   type="number"
@@ -193,8 +186,8 @@ export function MeetingCard({
             <ActiveMeetings status={status} />
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -205,7 +198,7 @@ function ActiveMeetings({ status }: { status: ReturnType<typeof useMeetingStatus
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Label>在会会议（{live.sessions.length}）</Label>
         <Badge
           variant={live.push.hooked ? (live.push.received > 0 ? "success" : "secondary") : "destructive"}

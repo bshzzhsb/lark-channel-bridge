@@ -19,7 +19,7 @@ For a product walkthrough, see the [Feishu document](https://larkcommunity.feish
 
 ## Prerequisites
 
-- Node.js **>= 20.12.0**
+- Node.js **>= 24.0.0**
 - At least one local agent installed and logged in:
   - Claude Code: `claude`, see https://docs.anthropic.com/en/docs/claude-code/quickstart
   - Codex CLI: `codex`, see https://developers.openai.com/codex/cli
@@ -134,21 +134,43 @@ Use `lark-channel-bridge restart --all` to restart every running OS-managed prof
 ### Local web console
 
 ```bash
-lark-channel-bridge web-ui       # Start or reuse the background console and print its URL
-lark-channel-bridge ui           # Open the running console in a browser
-lark-channel-bridge ui --print   # Print the URL
-lark-channel-bridge web-ui stop  # Stop the console independently of the bots
+lark-channel-bridge ui start  # Start or reuse the background console and print its URL
+lark-channel-bridge ui open   # Open the running console in a browser
+lark-channel-bridge ui url    # Print the URL
+lark-channel-bridge ui stop   # Stop the console independently of the bots
 ```
 
 The console can start before any profiles exist. It manages profiles in the current `LARK_CHANNEL_HOME`, including bots launched with `run` or `start`. Settings for running bots apply immediately. Starting a profile from the console creates or reuses its OS service and enables autostart. Stopping a service-backed profile disables autostart. Bots keep running when the console closes.
 
-Use the restart-all button in the Profiles list to restart running background profiles and see the result.
+The sidebar groups profiles by agent. Select a profile to view its status, start or stop it, view its overview and logs, or edit its general settings, meetings, or access controls. This selection leaves the CLI default unchanged. On narrow screens, open the sidebar from the menu.
+
+General and meeting settings share a draft across tabs. Save them before switching profiles. Changing the meeting feature switch requires a restart. Access rules are saved immediately. Use the restart-all button at the bottom of the sidebar to restart running background services and review the results.
+
+- **Overview** shows this hour and the previous 23 hours, or the last 7 or 30 calendar days including today. It refreshes every 15 seconds from the profile’s local SQLite database and works when the bot is offline. A batch can contain multiple messages. The success rate divides successful runs by all finished runs, including failures, timeouts, and interruptions.
+- **Latency and usage** include only reported samples. Mean and P95 measure Agent event consumption, excluding queue time and final reply delivery. The model name falls back to the requested model when the Agent omits it. Token counts redacted in older logs cannot be recovered. Usage and costs depend on the Agent. Restart bots after upgrading to record the new fields.
+- **Logs** polls every two seconds and starts with up to 512 KiB from the end of each of today's and yesterday's files. It keeps the latest 1,000 entries. Filter by level, module, keyword, or trace ID. Expand a row to pause scrolling, inspect JSON, and follow its trace for that day. Recent issues in Overview also link to Logs. Clearing the view leaves local files intact. Downloads contain the filtered, redacted JSONL entries. Review free-form text for sensitive business information before sharing.
+
+Each profile stores statistics in `~/.lark-channel/profiles/<profile>/stats.db` using Node.js 24’s built-in SQLite. Restart the bot and console after upgrading. Startup and dashboard refresh import complete records from existing JSONL files, skipping previously recorded events. The bot writes new events directly. The database retains metrics and redacted issue summaries after log cleanup, with no automatic expiration. If SQLite is unavailable, the dashboard uses remaining logs and may show partial totals until recovery. Previously redacted token counts cannot be recovered.
+
+#### LAN access over HTTPS
+
+The console serves HTTP only on `127.0.0.1:8443`. For LAN access, run your own HTTPS reverse proxy on the same host. Forward to `http://127.0.0.1:8443`, preserve the external Host (including port), set `X-Forwarded-Proto: https`, and restrict access to trusted clients. The proxy manages certificates and runs independently of the console.
+
+```bash
+lark-channel-bridge ui stop
+lark-channel-bridge ui start --public-origin https://192.168.1.10:8188
+lark-channel-bridge ui url --network
+```
+
+The option only authorizes the specified origin. Protect the printed URL as an administrative credential.
+
+#### Migrating older installations
 
 If you used `start --web-ui` on an older version, run `unregister --web-ui` with that version before upgrading. If you already upgraded, the current CLI can remove the old `supervisor` service directly. If you have a profile named `supervisor`, first check that the registered service runs `run --web-ui`.
 
 ```bash
 lark-channel-bridge unregister --profile supervisor
-lark-channel-bridge web-ui
+lark-channel-bridge ui start
 ```
 
 Run these commands under the same user and `LARK_CHANNEL_HOME` that you used to register the old service. Unregistering stops any bots still hosted by the old supervisor. Start those profiles again in the new console or with `start --profile <name>` to reuse their existing config and sessions. Restart bots still running the older binary to enable live settings. If the console cannot identify a legacy Windows task, reinstall it with `start --profile <name>` using the current version.

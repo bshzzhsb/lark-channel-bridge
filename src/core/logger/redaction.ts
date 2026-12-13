@@ -46,6 +46,7 @@ const ESCAPED_RESOURCE_JSON_FIELD_RE =
 
 interface SanitizeOptions {
   redactIds: boolean;
+  redactPayloads?: boolean;
 }
 
 export const LOCAL_LOG_SANITIZE: SanitizeOptions = { redactIds: false };
@@ -70,6 +71,13 @@ export function sanitizeLogValue(
   const normalizedKey = key.startsWith('_') ? key.slice(1) : key;
   if (value === undefined) return undefined;
   if (RAW_PAYLOAD_KEYS.has(normalizedKey)) return '[REDACTED]';
+  if (options.redactPayloads &&
+      /^(preview|inputPreview|content|body|args|apiData|headers|password|api[_-]?key|cookie)$/i.test(normalizedKey)) {
+    return '[REDACTED]';
+  }
+  // 只有协议上报的数值计数可以通过，字符串、对象及其他 token 字段仍按凭据脱敏。
+  if ((key === 'inputTokens' || key === 'outputTokens') &&
+      typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return value;
   if (/token|secret|authorization/i.test(normalizedKey)) return '[REDACTED]';
   if (/attachment.*path|media.*path|^(cwd|cwdRealpath|path|absPath)$/i.test(normalizedKey)) {
     return '[REDACTED_PATH]';

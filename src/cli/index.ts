@@ -27,7 +27,7 @@ import {
   runServiceUnregister,
 } from './commands/service';
 import { runStart } from './commands/start';
-import { runUi, runWebUi, serveWebUi, stopWebUi } from './commands/ui';
+import { registerUi } from './ui-commands';
 
 const program = new Command();
 
@@ -138,21 +138,7 @@ profile
     });
   });
 
-const webUi = program
-  .command('web-ui')
-  .description('Start the local web console in the background')
-  .action(runWebUi);
-webUi.command('stop').description('Stop the local web console').action(stopWebUi);
-webUi.command('serve', { hidden: true }).action(serveWebUi);
-
-program
-  .command('ui')
-  .description('Open the local web console (config, profiles, online bots) in your browser')
-  .option('--profile <name>', 'accepted for compatibility; the console manages all profiles')
-  .option('--print', 'print the URL instead of opening a browser')
-  .action(async (opts: { profile?: string; print?: boolean }) => {
-    await runUi(opts);
-  });
+registerUi(program);
 
 program
   .command('ps')

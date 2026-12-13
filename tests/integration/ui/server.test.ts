@@ -1,7 +1,7 @@
 import { registerApp } from '@larksuite/channel';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -16,6 +16,8 @@ import {
   saveRootConfig,
   writeActiveProfile,
 } from '@/config/profile/store';
+import { logFileName } from '@/core/logger/files';
+import { formatLocalDateKey, formatLocalTimestamp } from '@/core/logger/format';
 import { getServiceAdapter, matchesProfileService } from '@/daemon/service-adapter';
 import { withProfileAndAppLocks } from '@/runtime/locks';
 import { isAlive, register, unregister, updateEntry } from '@/runtime/registry';
@@ -161,6 +163,26 @@ function stubService(installed: boolean, running = false) {
 }
 
 describe('standalone UI server / discovery and request checks', () => {
+  it('reads redacted per-profile logs and statistics locally even when the bot is offline', async () => {
+    const { logsDir } = resolveAppPaths({ profile: 'work', rootDir });
+    const now = new Date();
+    await mkdir(logsDir, { recursive: true });
+    const event = {
+      ts: formatLocalTimestamp(now), phase: 'card', event: 'final', terminal: 'done',
+      level: 'info', durationMs: 125, token: 'sensitive', traceId: 'trace-1',
+    };
+    await writeFile(join(logsDir, logFileName(formatLocalDateKey(now))), JSON.stringify(event) + '\n');
+    for (const endpoint of ['logs', 'stats']) {
+      expect((await get('/api/' + endpoint + '?profile=work')).status).toBe(401);
+      expect((await get('/api/' + endpoint + '?profile=unknown', handle.token)).status).toBe(404);
+    }
+    const logs = await json(await get('/api/logs?profile=work', handle.token));
+    expect(logs.entries).toMatchObject([{ token: '[REDACTED]', traceId: 'trace-1' }]);
+    expect(await json(await get('/api/stats?profile=work', handle.token))).toMatchObject({ done: 1, avgMs: 125 });
+    expect(await json(await get('/api/stats?profile=claude', handle.token))).toMatchObject({ runs: 0 });
+    expect((await get('/api/stats?profile=work&period=invalid', handle.token)).status).toBe(400);
+  });
+
   it('forwards discovery parameters and validates live model settings before persistence', async () => {
     const state = online.get('claude')!;
     state.profileConfig.workspaces.default = rootDir;

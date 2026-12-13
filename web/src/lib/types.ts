@@ -1,4 +1,6 @@
-export type AgentKind = "claude" | "codex" | "trae" | "doubao" | "agy";
+import type { AgentKind } from "../../../src/config/agent-kinds";
+
+export type { AgentKind };
 export type ProfileMode = "personal" | "team";
 export type LarkCliIdentity = "bot-only" | "user-default";
 export type MessageReply = "card" | "markdown" | "text";

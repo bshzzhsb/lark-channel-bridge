@@ -14,6 +14,7 @@ export interface ConsumeRunInput {
   handle: RunHandle;
   events: AsyncIterable<AgentEvent>;
   scope: string;
+  requestedModel?: string;
   idleTimeoutMs?: number;
   recordSession: (event: AgentEvent) => void;
   flush: (state: RunState) => Promise<void>;
@@ -23,6 +24,14 @@ export async function consumeRun(input: ConsumeRunInput): Promise<RunState> {
   const { handle, events, scope, recordSession, flush } = input;
 
   const runStart = Date.now();
+  let model = input.requestedModel;
+
+  // 与既有耗时指标使用同一个终点。每轮只写一条终态记录，避免重复统计流式更新。
+  function recordFinal(terminal: RunState['terminal']) {
+    const durationMs = Date.now() - runStart;
+    log.info('card', 'final', { scope, terminal, interrupted: handle.interrupted, durationMs, model });
+    reportMetric('run_e2e_ms', durationMs, { terminal });
+  }
 
   const watchdog = createIdleWatchdog(input);
   let state: RunState = initialState;
@@ -33,6 +42,7 @@ export async function consumeRun(input: ConsumeRunInput): Promise<RunState> {
 
       watchdog.observe(event);
 
+      if (event.type === 'system' && event.model) model = event.model;
       if (event.type === 'system' || event.type === 'done') recordSession(event);
 
       if (event.type === 'system' || event.type === 'activity' || event.type === 'message_start') continue;
@@ -55,13 +65,15 @@ export async function consumeRun(input: ConsumeRunInput): Promise<RunState> {
       // Some agents keep stdout open after their terminal event.
       if (state.terminal !== 'running') break;
     }
+  } catch (err) {
+    recordFinal(watchdog.fired() ? 'idle_timeout' : handle.interrupted ? 'interrupted' : 'error');
+    throw err;
   } finally {
     watchdog.stop();
   }
 
   state = finalizeRunState(input, state, watchdog.fired());
-  log.info('card', 'final', { scope, terminal: state.terminal, interrupted: handle.interrupted });
-  reportMetric('run_e2e_ms', Date.now() - runStart, { terminal: state.terminal });
+  recordFinal(state.terminal);
   await flush(state);
 
   if (handle.interrupted) await handle.run.stop();

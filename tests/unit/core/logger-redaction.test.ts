@@ -32,6 +32,15 @@ describe('logger redaction', () => {
     await rm(logsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
   });
 
+  it('keeps numeric usage counts without admitting credential values under token keys', async () => {
+    log.info('agent', 'usage', { inputTokens: 35, outputTokens: 0, accessToken: 123 });
+    log.info('agent', 'usage', { inputTokens: 'not-a-count', outputTokens: { value: 50 } });
+    await flushLogger();
+    const events = (await readTodayLog()).trim().split('\n').map((s) => JSON.parse(s));
+    expect(events[0]).toMatchObject({ inputTokens: 35, outputTokens: 0, accessToken: '[REDACTED]' });
+    expect(events[1]).toMatchObject({ inputTokens: '[REDACTED]', outputTokens: '[REDACTED]' });
+  });
+
   it('redacts sensitive substrings inside arbitrary string fields before writing logs', async () => {
     log.warn('agent', 'stderr', {
       line:

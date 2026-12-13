@@ -11,19 +11,30 @@ export const UI_HOST = '127.0.0.1';
 
 export async function startLocalServer(
   route: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>,
-  options: { port?: number; servePage?: (res: ServerResponse) => void } = {},
+  options: { port?: number; publicOrigin?: string; servePage?: (res: ServerResponse) => void } = {},
 ): Promise<UiServerHandle> {
   const token = randomBytes(32).toString('hex');
   const server = createServer(async (req, res) => {
     try {
-      if (!isLocalRequest(req)) throw new HttpError(403, 'forbidden');
       const url = new URL(req.url ?? '/', `http://${UI_HOST}`);
+      const local = isLocalRequest(req) && req.headers['x-forwarded-proto'] === undefined;
+      if (!local) {
+        // 外部代理需保留原始 Host。只接受对应 HTTPS 同源请求，内部生命周期接口仅供本机调用。
+        const origin = `https://${req.headers.host}`;
+        if (options.publicOrigin !== origin || req.headers['x-forwarded-proto'] !== 'https' ||
+            (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+            url.pathname.startsWith('/api/internal/')) throw new HttpError(403, 'forbidden');
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        res.setHeader('X-Frame-Options', 'DENY');
+      }
+      if ((!local || url.pathname.startsWith('/api/')) && !checkToken(req, url, token)) {
+        throw new HttpError(401, 'unauthorized');
+      }
       if (options.servePage && (url.pathname === '/' || url.pathname === '/index.html')) {
         options.servePage(res);
         return;
       }
       if (!url.pathname.startsWith('/api/')) throw new HttpError(404, 'not found');
-      if (!checkToken(req, url, token)) throw new HttpError(401, 'unauthorized');
       await route(req, res, url);
     } catch (err) {
       if (res.headersSent) {

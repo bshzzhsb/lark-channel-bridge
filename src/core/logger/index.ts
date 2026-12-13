@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
 import { join } from 'node:path';
 
+import { liveStats } from '../stats/store';
 import { telemetry } from '../telemetry';
 import { logFileName, readLogTail, removeExpiredLogs } from './files';
 import {
@@ -18,7 +19,7 @@ import {
   sanitizeLogValue,
 } from './redaction';
 import { telemetryPayloadFromEntry } from './reporting';
-import type { Level, LogContext, LogFields, LoggerOptions } from './types';
+import type { Level, LogContext, LogEntry, LogFields, LoggerOptions } from './types';
 
 export type { Level, LogContext, LogFields, LoggerOptions } from './types';
 export { sanitizeLogsForDoctor, redactDiagnosticText } from './redaction';
@@ -46,6 +47,7 @@ let loggerOptions: LoggerOptions = {
 
 const als = new AsyncLocalStorage<LogContext>();
 
+let stats: ReturnType<typeof liveStats> | undefined;
 let stream: WriteStream | null = null;
 let currentDate = '';
 
@@ -106,6 +108,7 @@ function emit(level: Level, phase: string, event: string, fields: LogFields = {}
   const s = getStream();
   if (s) {
     try {
+      stats?.record(entry as LogEntry);
       s.write(`${JSON.stringify(entry)}\n`);
     } catch {
       /* swallow disk errors — logging should never crash the bot */
@@ -172,7 +175,7 @@ export const log = {
   },
 };
 
-export function configureLogger(opts: Partial<LoggerOptions>): void {
+export function configureLogger(opts: Partial<LoggerOptions> & { statistics?: boolean }): void {
   if (stream) {
     try {
       stream.end();
@@ -180,6 +183,8 @@ export function configureLogger(opts: Partial<LoggerOptions>): void {
       /* noop */
     }
   }
+  stats?.close();
+  stats = opts.statistics && opts.logsDir ? liveStats(opts.logsDir) : undefined;
   stream = null;
   currentDate = '';
   loggerOptions = {
@@ -190,6 +195,8 @@ export function configureLogger(opts: Partial<LoggerOptions>): void {
 }
 
 export async function closeLogger(): Promise<void> {
+  stats?.close();
+  stats = undefined;
   const s = stream;
   if (!s) return;
   stream = null;
@@ -234,6 +241,10 @@ export function withTrace<T>(ctx: LogContext, fn: () => Promise<T>): Promise<T> 
 export function newTraceId(): string {
   // Short, easy-to-grep, base36 random.
   return Math.random().toString(36).slice(2, 10);
+}
+
+export function currentTraceId(): string | undefined {
+  return als.getStore()?.traceId;
 }
 
 export function readRecentLogs(opts: { maxBytes: number }) {
