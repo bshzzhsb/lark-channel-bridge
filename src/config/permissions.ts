@@ -2,12 +2,24 @@ export type AccessMode = 'read-only' | 'workspace' | 'full';
 export type CodexSandboxMode = 'read-only' | 'workspace-write' | 'danger-full-access';
 export type ClaudePermissionMode = 'default' | 'acceptEdits' | 'bypassPermissions' | 'plan';
 
+export type NativePermissionMode = 'auto' | 'default';
+
 export interface PermissionConfig {
   defaultAccess: AccessMode;
   maxAccess: AccessMode;
+  agy?: { permissionMode: NativePermissionMode };
+  doubao?: { permissionMode: NativePermissionMode };
   claude?: {
     permissionMode?: ClaudePermissionMode;
   };
+}
+
+// 旧 profile 未保存模式时也使用原生自动审核，无需迁移配置文件。
+export function nativePermissionMode(
+  permissions: PermissionConfig,
+  kind: 'agy' | 'doubao',
+): NativePermissionMode {
+  return permissions[kind]?.permissionMode ?? 'auto';
 }
 
 export type PermissionSource = 'permissions' | 'sandbox' | 'default';
@@ -162,6 +174,17 @@ function normalizeCanonicalPermissions(
     (ACCESS_ORDER[base.defaultAccess] <= ACCESS_ORDER[maxAccess] ? base.defaultAccess : maxAccess);
   assertAccessPair(defaultAccess, maxAccess);
 
+  // 仅允许原生自动审核和常规审批，不接受跳过审批的启动参数。
+  for (const kind of ['agy', 'doubao'] as const) {
+    const config = input[kind];
+    if (
+      config !== undefined &&
+      (!isConfigObject(config) ||
+        (config.permissionMode !== 'auto' && config.permissionMode !== 'default'))
+    )
+      throw new Error('invalid permission ' + kind + '.permissionMode');
+  }
+
   const claude = normalizeClaudePermissions(input.claude);
   if (claude?.permissionMode) {
     assertClaudePermissionWithinAccess(claude.permissionMode, maxAccess);
@@ -169,6 +192,8 @@ function normalizeCanonicalPermissions(
   return {
     defaultAccess,
     maxAccess,
+    ...(input.agy ? { agy: { permissionMode: input.agy.permissionMode } } : {}),
+    ...(input.doubao ? { doubao: { permissionMode: input.doubao.permissionMode } } : {}),
     ...(claude ? { claude } : {}),
   };
 }

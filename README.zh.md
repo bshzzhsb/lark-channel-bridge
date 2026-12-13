@@ -292,13 +292,11 @@ bridge 会检查所选目录存在、是目录，并且不是 `/`、Home 根、�
 
 模式映射：
 
-| Bridge access | Claude permission mode | Codex / TRAE sandbox |
-|---|---|---|
-| `full` | `bypassPermissions` | `danger-full-access` |
-| `workspace` | `acceptEdits` | `workspace-write` |
-| `read-only` | `plan` | `read-only` |
-
-Doubao 和 Antigravity 要求 bridge 的有效访问权限为 `full`，并沿用 CLI 本机的工具审批规则。工具需要交互审批时，可在终端查看 CLI 设置。`workspace` 和 `read-only` 请求会在 CLI 启动前被拒绝。
+| Bridge access | Claude permission mode | Codex / TRAE sandbox | Doubao / Antigravity permission mode |
+|---|---|---|---|
+| `full` | `bypassPermissions` | `danger-full-access` | `auto`（默认）或 `default` |
+| `workspace` | `acceptEdits` | `workspace-write` | 不支持 |
+| `read-only` | `plan` | `read-only` | 不支持 |
 
 旧版 `sandbox` 字段仍可读取。bridge 保存 profile 后，会把该设置迁移为 canonical `permissions`。
 

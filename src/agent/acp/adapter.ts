@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 
 import { type AcpAgentKind, localAgents, requiresFullAccess } from '@/config/agent-kinds';
+import type { NativePermissionMode } from '@/config/permissions';
 import { mergeProcessEnv } from '@/platform/spawn';
 
 import { prefixBridgeSystemPrompt } from '../bridge-system-prompt';
@@ -17,6 +18,7 @@ import type { AcpSession } from './types';
 
 interface Options {
   binary: string;
+  permissionMode?: NativePermissionMode;
   larkChannel?: LarkChannelEnvContext;
   sandbox?: AgentRunOptions['sandbox'];
   stopGraceMs?: number;
@@ -74,6 +76,8 @@ export class AcpAdapter implements AgentAdapter {
     const args = this.id === 'agy' ? ['acp'] : ['acp', 'serve'];
     if (this.id === 'trae') args.push('-c', 'sandbox_mode=' + JSON.stringify(sandbox));
     if (this.id === 'doubao') {
+      if (this.options.permissionMode && opts.prompt !== undefined)
+        args.push('--permission-mode', this.options.permissionMode);
       if (opts.model) args.push('--model', opts.model);
       if (opts.reasoningEffort) args.push('--effort', opts.reasoningEffort);
     }
@@ -194,6 +198,9 @@ export class AcpAdapter implements AgentAdapter {
         await setConfigOption(active, 'model', opts.model);
         await setConfigOption(active, 'thought_level', opts.reasoningEffort);
         await setConfigOption(active, 'speed', opts.agentOptions?.speed);
+
+        // 切换模型可能刷新会话配置，最后应用审批模式。
+        if (this.id === 'agy') await setConfigOption(active, 'mode', this.options.permissionMode);
 
         const prompt: Wire[] = [
           { type: 'text', text: prefixBridgeSystemPrompt(opts.prompt, this.identity) },

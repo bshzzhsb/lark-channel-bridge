@@ -19,7 +19,7 @@ export function isAcpAgentKind(value: AgentKind): value is AcpAgentKind {
 }
 
 // 同样使用 ACP 的 TRAE 支持沙箱，不能按协议统一要求 full。
-export function requiresFullAccess(value: AgentKind): boolean {
+export function requiresFullAccess(value: AgentKind): value is 'agy' | 'doubao' {
   return value === 'doubao' || value === 'agy';
 }
 

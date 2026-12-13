@@ -292,13 +292,11 @@ This is a profile-field snippet. Do not replace the whole `config.json` with it;
 
 Mode mapping:
 
-| Bridge access | Claude permission mode | Codex / TRAE sandbox |
-|---|---|---|
-| `full` | `bypassPermissions` | `danger-full-access` |
-| `workspace` | `acceptEdits` | `workspace-write` |
-| `read-only` | `plan` | `read-only` |
-
-Doubao and Antigravity require effective `full` bridge access and use the CLI's local tool approval rules. When a tool requires interactive approval, review the CLI settings in your terminal. Runs with `workspace` or `read-only` access are rejected before the CLI starts.
+| Bridge access | Claude permission mode | Codex / TRAE sandbox | Doubao / Antigravity permission mode |
+|---|---|---|---|
+| `full` | `bypassPermissions` | `danger-full-access` | `auto` (default) or `default` |
+| `workspace` | `acceptEdits` | `workspace-write` | Unsupported |
+| `read-only` | `plan` | `read-only` | Unsupported |
 
 The legacy `sandbox` field is still readable for old configs. After the bridge saves the profile, it migrates that setting to canonical `permissions`.
 
