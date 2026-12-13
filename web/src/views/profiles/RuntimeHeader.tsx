@@ -1,4 +1,4 @@
-import { Play, Square } from "lucide-react";
+import { Play, RotateCw, Square } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { BotInfo, ProfileInfo } from "@/lib/types";
@@ -15,11 +15,12 @@ function uptime(ms: number) {
   return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-export function RuntimeHeader({ profile, bots, pending, onActivate, onToggle }: {
+export function RuntimeHeader({ profile, bots, pending, onActivate, onRestart, onToggle }: {
   profile: ProfileInfo;
   bots: BotInfo[];
   pending?: string;
   onActivate: () => void;
+  onRestart: () => void;
   onToggle: () => void;
 }) {
   const { name, agentKind, running } = profile;
@@ -51,6 +52,12 @@ export function RuntimeHeader({ profile, bots, pending, onActivate, onToggle }: 
       {profile.active ? <span className="text-xs text-muted-foreground">默认</span> :
         <Button size="sm" variant="ghost" disabled={!!pending} onClick={onActivate}
           title="设为命令行默认启动的 Profile">设为默认</Button>}
+      {running && (
+        <Button variant="outline" disabled={!!pending} onClick={onRestart}>
+          <RotateCw className={pending === "restart" ? "animate-spin" : undefined} />
+          {pending === "restart" ? "重启中…" : "重启"}
+        </Button>
+      )}
       <Button variant={running ? "outline" : "default"} disabled={!!pending} onClick={onToggle}
         className={running ? "hover:border-red-200 hover:bg-red-50 hover:text-destructive" : undefined}>
         {running ? <Square /> : <Play />}

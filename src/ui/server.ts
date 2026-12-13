@@ -81,13 +81,19 @@ async function route(
     sendJson(res, 200, { results: await processes.restartAll() });
     return;
   }
-  if ((path === '/api/profiles/start' || path === '/api/profiles/stop') && p) {
+  if (
+    (path === '/api/profiles/start' ||
+      path === '/api/profiles/stop' ||
+      path === '/api/profiles/restart') &&
+    p
+  ) {
     const body = (await readJsonBody(req)) as { profile?: unknown };
     if (typeof body?.profile !== 'string' || !body.profile) throw new HttpError(400, 'profile is required');
     const profile = await uiProfile(rootDir, body.profile);
     try {
       if (path === '/api/profiles/start') await processes.start(profile);
-      else await processes.stop(profile);
+      else if (path === '/api/profiles/stop') await processes.stop(profile);
+      else await processes.restart(profile);
     } catch (err) {
       if (err instanceof HttpError) throw err;
       throw new HttpError(500, err instanceof Error ? err.message : String(err));

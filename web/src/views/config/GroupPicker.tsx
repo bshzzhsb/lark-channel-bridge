@@ -3,7 +3,6 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { toast } from "@/components/ui/sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiGet } from "@/lib/api";
 import type { KnownChat } from "@/lib/types";
@@ -21,7 +20,7 @@ export function GroupPicker({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   added: string[];
-  onPick: (id: string, name?: string) => void;
+  onPick: (id: string, name?: string, opts?: { silent?: boolean }) => Promise<boolean>;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -58,15 +57,17 @@ function BotChatsPane({
   profile: string;
   open: boolean;
   added: string[];
-  onPick: (id: string, name?: string) => void;
+  onPick: (id: string, name?: string, opts?: { silent?: boolean }) => Promise<boolean>;
 }) {
   const [chats, setChats] = useState<KnownChat[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pickingId, setPickingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setChats(null);
     setError(null);
+    setPickingId(null);
     apiGet<{ chats: KnownChat[] }>(`/api/chats?profile=${encodeURIComponent(profile)}`)
       .then((r) => setChats(r.chats))
       .catch((e) => setError(String((e as Error).message ?? e)));
@@ -98,12 +99,17 @@ function BotChatsPane({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    onPick(c.id, c.name);
-                    toast.success("添加成功");
+                  disabled={pickingId === c.id}
+                  onClick={async () => {
+                    setPickingId(c.id);
+                    try {
+                      await onPick(c.id, c.name);
+                    } finally {
+                      setPickingId(null);
+                    }
                   }}
                 >
-                  添加
+                  {pickingId === c.id ? "添加中…" : "添加"}
                 </Button>
               )}
             </div>
