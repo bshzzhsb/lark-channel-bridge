@@ -1,22 +1,21 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-export const LOCALHOST_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
 export const MAX_BODY_BYTES = 256 * 1024;
 
-/** Reject anything not addressed to localhost, and any cross-origin request. */
-export function isLocalRequest(req: IncomingMessage): boolean {
-  const host = ((req.headers.host ?? '').split(':')[0] ?? '').replace(/^\[|\]$/g, '');
-  if (host && !LOCALHOST_HOSTS.has(host) && !LOCALHOST_HOSTS.has(`[${host}]`)) return false;
-  const origin = req.headers.origin;
-  if (origin) {
-    try {
-      if (!LOCALHOST_HOSTS.has(new URL(origin).hostname)) return false;
-    } catch {
-      return false;
-    }
+// 本机专用接口只接受当前监听地址和端口。浏览器提交 Origin 时必须和 Host 同源。
+export function checkRequestOrigin(req: IncomingMessage): boolean {
+  const host = req.headers.host?.toLowerCase();
+  if (!host || !/^(?:[a-z0-9._-]+|\[[a-f0-9:]+\])(?::[0-9]+)?$/.test(host)) {
+    throw new HttpError(403, 'forbidden');
   }
-  return true;
+  const port = req.socket.localPort;
+  const local = host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+  const origin = req.headers.origin;
+  if (origin !== undefined && origin !== `${local ? 'http' : 'https'}://${host}`) {
+    throw new HttpError(403, 'forbidden');
+  }
+  return local;
 }
 
 export function isUiToken(value: unknown): value is string {

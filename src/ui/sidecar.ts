@@ -4,7 +4,6 @@ import { dirname } from 'node:path';
 import { log } from '@/core/logger';
 import { writeFileAtomic } from '@/platform/atomic-write';
 
-import { resolvePublicOrigin } from './console-binding';
 import { isUiToken } from './http';
 import { UI_HOST } from './local-server';
 import type { UiServerHandle } from './types';
@@ -17,13 +16,12 @@ export interface UiSidecar {
   kind: 'console' | 'profile';
   instance: string;
   serviceId?: string;
-  publicOrigin?: string;
 }
 
 export async function writeUiSidecar(
   uiFile: string,
   handle: Pick<UiServerHandle, 'url' | 'token' | 'port'>,
-  identity: Pick<UiSidecar, 'kind' | 'instance' | 'serviceId' | 'publicOrigin'>,
+  identity: Pick<UiSidecar, 'kind' | 'instance' | 'serviceId'>,
 ): Promise<void> {
   const record: UiSidecar = { ...handle, ...identity, pid: process.pid };
   await mkdir(dirname(uiFile), { recursive: true });
@@ -38,8 +36,6 @@ export async function readUiSidecar(uiFile: string): Promise<UiSidecar | undefin
     if (!Number.isSafeInteger(data.pid) || data.pid < 1) return undefined;
     if (data.kind !== 'console' && data.kind !== 'profile') return undefined;
     if (typeof data.instance !== 'string' || !data.instance) return undefined;
-    if (data.publicOrigin !== undefined &&
-        (data.kind !== 'console' || resolvePublicOrigin(data.publicOrigin) !== data.publicOrigin)) return undefined;
     return { ...data, url: `http://${UI_HOST}:${data.port}/?token=${data.token}` };
   } catch {
     return undefined;

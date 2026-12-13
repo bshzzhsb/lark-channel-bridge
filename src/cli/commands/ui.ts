@@ -9,8 +9,8 @@ import { configureLogger } from '@/core/logger';
 import { mergeProcessEnv, spawnProcess } from '@/platform/spawn';
 import { acquireHostLock, type HostLock } from '@/runtime/host-lock';
 import { isAlive } from '@/runtime/registry';
-import { CONSOLE_PORT, resolvePublicOrigin, type WebUiOptions } from '@/ui/console-binding';
 import { INTERNAL_ROUTES } from '@/ui/internal-routes';
+import { CONSOLE_PORT } from '@/ui/local-server';
 import { startUiServer } from '@/ui/server';
 import { callLocal, readUiSidecar, removeUiSidecar, type UiSidecar, writeUiSidecar } from '@/ui/sidecar';
 
@@ -18,20 +18,10 @@ import pkg from '../../../package.json';
 
 export interface RunUiOptions {
   print?: boolean;
-  network?: boolean;
 }
 
 const CLI_TIMEOUT_MS = 15_000;
 const TOKEN_REQUEST = 'console:request-token';
-
-function networkUrl(sidecar: UiSidecar) {
-  return sidecar.publicOrigin && `${sidecar.publicOrigin}/?token=${sidecar.token}`;
-}
-
-function printConsole(sidecar: UiSidecar) {
-  console.log(sidecar.url);
-  if (sidecar.publicOrigin) console.log(`Network: ${networkUrl(sidecar)}`);
-}
 
 export async function runUi(opts: RunUiOptions = {}): Promise<void> {
   const sidecar = await runningConsole(resolveAppPaths().hostUiFile);
@@ -40,8 +30,7 @@ export async function runUi(opts: RunUiOptions = {}): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  const url = opts.network ? networkUrl(sidecar) : sidecar.url;
-  if (!url) throw new Error('请先配置外部 HTTPS 代理并使用 ui start --public-origin <来源> 启动。');
+  const { url } = sidecar;
   if (opts.print) {
     console.log(url);
     return;
@@ -50,26 +39,23 @@ export async function runUi(opts: RunUiOptions = {}): Promise<void> {
   openBrowser(url);
 }
 
-export async function startUi(opts: WebUiOptions = {}): Promise<void> {
+export async function startUi(): Promise<void> {
   const paths = resolveAppPaths();
-  const publicOrigin = resolvePublicOrigin(opts.publicOrigin);
   await withCommandLock(paths.hostLockFile, async () => {
     const existing = await runningConsole(paths.hostUiFile);
     if (existing) {
-      if (existing.port !== CONSOLE_PORT || (publicOrigin && existing.publicOrigin !== publicOrigin)) {
+      if (existing.port !== CONSOLE_PORT) {
         throw new Error('控制台已使用其他地址或端口运行，请使用 lark-channel-bridge ui restart 切换。');
       }
-      printConsole(existing);
+      console.log(existing.url);
       return;
     }
-    printConsole(await launchConsole(paths, publicOrigin));
+    console.log((await launchConsole(paths)).url);
   });
 }
 
-export async function restartUi(opts: WebUiOptions & { onlyIfRunning?: boolean; rotateToken?: boolean } = {}): Promise<void> {
+export async function restartUi(opts: { onlyIfRunning?: boolean; rotateToken?: boolean } = {}): Promise<void> {
   const paths = resolveAppPaths();
-  // 停机前校验新来源，避免参数错误导致现有控制台不可用。
-  const publicOrigin = resolvePublicOrigin(opts.publicOrigin);
   // 持有同一把命令锁直到新实例就绪，防止其他启停命令插入。
   await withCommandLock(paths.hostLockFile, async () => {
     const existing = await runningConsole(paths.hostUiFile);
@@ -82,20 +68,17 @@ export async function restartUi(opts: WebUiOptions & { onlyIfRunning?: boolean; 
       await shutdownConsole(existing);
     }
     console.log('正在启动 Web 控制台，等待就绪…');
-    // 只继承已通过健康检查且访问来源不变的实例令牌。停止后重新启动不读取旧令牌。
-    const origin = publicOrigin ?? existing?.publicOrigin;
-    const reuse = existing && !opts.rotateToken && origin === existing.publicOrigin;
-    const ready = await launchConsole(paths, origin, reuse ? existing.token : undefined);
+    // 仅从通过健康检查的运行中实例继承令牌，显式轮换时生成新令牌。
+    const ready = await launchConsole(paths, opts.rotateToken ? undefined : existing?.token);
     console.log(`✓ Web 控制台已就绪（PID ${ready.pid}）`);
-    printConsole(ready);
+    console.log(ready.url);
   });
 }
 
-async function launchConsole(paths: AppPaths, publicOrigin?: string, inheritedToken?: string): Promise<UiSidecar> {
+async function launchConsole(paths: AppPaths, inheritedToken?: string): Promise<UiSidecar> {
   const entry = process.argv[1];
   if (!entry) throw new Error('无法找到 CLI 入口');
   const args = [resolve(entry), 'ui', 'serve'];
-  if (publicOrigin) args.push('--public-origin', publicOrigin);
   if (inheritedToken) args.push('--inherit-token');
   const child = spawnProcess(process.execPath, args, {
     detached: true,
@@ -160,9 +143,8 @@ async function receiveConsoleToken(): Promise<string> {
 }
 
 /** Internal entry point of the detached console process. */
-export async function serveUi(opts: WebUiOptions & { inheritToken?: boolean } = {}): Promise<void> {
+export async function serveUi(opts: { inheritToken?: boolean } = {}): Promise<void> {
   const paths = resolveAppPaths();
-  const publicOrigin = resolvePublicOrigin(opts.publicOrigin);
   const inheritedToken = opts.inheritToken ? await receiveConsoleToken() : undefined;
   const lock = await acquireHostLock(paths.hostLockFile);
   if (!lock) return;
@@ -188,10 +170,9 @@ export async function serveUi(opts: WebUiOptions & { inheritToken?: boolean } = 
       version: pkg.version,
       rootDir: paths.rootDir,
       port: CONSOLE_PORT,
-      publicOrigin,
       consoleLifecycle: { instance, inheritedToken, stop },
     });
-    await writeUiSidecar(paths.hostUiFile, server, { kind: 'console', instance, publicOrigin });
+    await writeUiSidecar(paths.hostUiFile, server, { kind: 'console', instance });
     if (process.connected) process.disconnect();
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);

@@ -11,17 +11,14 @@ vi.mock('@/cli/commands/ui', () => ({
 describe('console commands', () => {
   it.each([
     ['ui start', startUi, {}],
-    ['ui start --public-origin https://host', startUi, { publicOrigin: 'https://host' }],
-    ['ui serve --public-origin https://host', serveUi, { publicOrigin: 'https://host' }],
+    ['ui serve --inherit-token', serveUi, { inheritToken: true }],
     ['ui restart', restartUi, {}],
     ['ui restart --rotate-token', restartUi, { rotateToken: true }],
-    ['ui restart --public-origin https://host', restartUi, { publicOrigin: 'https://host' }],
     ['ui stop', stopUi, {}],
-    ['ui open --network', runUi, { network: true }],
+    ['ui open', runUi, {}],
     ['ui url', runUi, { print: true }],
-    ['ui url --network', runUi, { print: true, network: true }],
     ['ui', runUi, {}],
-    ['ui --network --print', runUi, { network: true, print: true }],
+    ['ui --print', runUi, { print: true }],
     ['web-ui', startUi, {}],
     ['web-ui stop', stopUi, {}],
   ] as const)('routes %s', async (args, action, options) => {
