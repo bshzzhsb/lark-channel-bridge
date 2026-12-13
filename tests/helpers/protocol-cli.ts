@@ -15,7 +15,7 @@ export async function fixture(mode = 'normal') {
   const path = join(cwd, 'fake.cjs');
   const binary = process.platform === 'win32' ? join(cwd, 'fake.cmd') : path;
   const log = join(cwd, 'requests');
-  cleanup.push(() => rm(cwd, { recursive: true, force: true }));
+  cleanup.push(() => rm(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   if (binary !== path)
     await writeFile(binary, '@echo off\r\n"' + process.execPath + '" "' + path + '" %*\r\n');
   await writeFile(
