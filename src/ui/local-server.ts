@@ -4,16 +4,22 @@ import type { AddressInfo } from 'node:net';
 
 import { log } from '@/core/logger';
 
-import { checkToken, HttpError, isLocalRequest, sendJson } from './http';
+import { checkToken, HttpError, isLocalRequest, isUiToken, sendJson } from './http';
 import type { UiServerHandle } from './types';
 
 export const UI_HOST = '127.0.0.1';
 
 export async function startLocalServer(
   route: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<void>,
-  options: { port?: number; publicOrigin?: string; servePage?: (res: ServerResponse) => void } = {},
+  options: {
+    port?: number;
+    publicOrigin?: string;
+    inheritedToken?: string;
+    servePage?: (res: ServerResponse) => void;
+  } = {},
 ): Promise<UiServerHandle> {
-  const token = randomBytes(32).toString('hex');
+  const token = options.inheritedToken ?? randomBytes(32).toString('hex');
+  if (!isUiToken(token)) throw new Error('控制台令牌格式无效');
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? '/', `http://${UI_HOST}`);

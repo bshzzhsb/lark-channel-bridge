@@ -190,7 +190,7 @@ program
   .command('restart')
   .description('Restart OS-managed daemons')
   .option('--profile <name>', 'profile name (defaults to active profile)')
-  .addOption(new Option('--all', 'restart all running background profiles').conflicts('profile'))
+  .addOption(new Option('--all', 'restart all running background profiles and the running web console').conflicts('profile'))
   .action(async (opts: { profile?: string; all?: boolean }) => {
     if (opts.all) {
       process.exitCode = await runServiceRestartAll();

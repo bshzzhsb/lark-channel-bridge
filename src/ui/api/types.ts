@@ -1,10 +1,16 @@
-import type { LarkCliIdentityPreset, MeetingConfig, ProfileMode } from '@/config/profile/schema';
-import type { CotMessagesMode, MessageReplyMode, ReplyPlacement } from '@/config/schema';
+import type { AgentKind } from '../../config/agent-kinds';
+import type { PermissionConfig } from '../../config/permissions';
+import type { AttachmentConfig, LarkCliIdentityPreset, MeetingConfig, ProfileMode } from '../../config/profile/types';
+import type { CotMessagesMode, MessageReplyMode, ReplyPlacement } from '../../config/schema';
 
 /** The settings payload the SPA reads and writes. */
 export interface ConfigView {
+  workspace?: string;
+  permissions?: PermissionConfig;
+  attachments?: AttachmentConfig;
+  agentStopGraceMs?: number;
   profile: string;
-  agentKind: string;
+  agentKind: AgentKind;
   mode: ProfileMode;
   model: string;
   reasoningEffort?: string;
@@ -29,4 +35,20 @@ export interface ConfigView {
   };
   /** True when edits to this profile apply in its running process. */
   live: boolean;
+}
+
+// 提供方只返回脱敏视图，原始密钥永远不属于响应类型。
+export interface StartupView {
+  revision: string;
+  agentKind: AgentKind;
+  binaries: Partial<Record<Exclude<AgentKind, 'claude'>, string>>;
+  codexHome: string;
+  inheritCodexHome: boolean;
+  ignoreRules: boolean;
+  ignoreUserConfig: boolean;
+  appId: string;
+  tenant: string;
+  reference: unknown;
+  secrets: unknown;
+  globalSecrets: unknown;
 }

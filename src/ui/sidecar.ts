@@ -5,6 +5,7 @@ import { log } from '@/core/logger';
 import { writeFileAtomic } from '@/platform/atomic-write';
 
 import { resolvePublicOrigin } from './console-binding';
+import { isUiToken } from './http';
 import { UI_HOST } from './local-server';
 import type { UiServerHandle } from './types';
 
@@ -32,7 +33,7 @@ export async function writeUiSidecar(
 export async function readUiSidecar(uiFile: string): Promise<UiSidecar | undefined> {
   try {
     const data = JSON.parse(await readFile(uiFile, 'utf8')) as UiSidecar;
-    if (typeof data.token !== 'string' || !/^[a-f0-9]{64}$/.test(data.token)) return undefined;
+    if (!isUiToken(data.token)) return undefined;
     if (!Number.isInteger(data.port) || data.port < 1 || data.port > 65535) return undefined;
     if (!Number.isSafeInteger(data.pid) || data.pid < 1) return undefined;
     if (data.kind !== 'console' && data.kind !== 'profile') return undefined;

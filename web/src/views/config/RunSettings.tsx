@@ -1,6 +1,7 @@
 import { Input } from "@/components/ui/input";
 import type { ConfigView as ConfigData } from "@/lib/types";
 
+import { ExecutionSettings } from "./ExecutionSettings";
 import { Field, SelectRow, ToggleRow } from "./FormFields";
 import { ModelSettings } from "./ModelSettings";
 
@@ -27,6 +28,7 @@ export function RunSettings({ cfg, change }: {
         </Field>
       </section>
 
+      <ExecutionSettings cfg={cfg} change={change} />
       <ModelSettings cfg={cfg} change={change} />
 
       <section className="settings-section">

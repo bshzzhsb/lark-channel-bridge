@@ -21,6 +21,11 @@ export type ProfileRestartResult = { profile: string } & (
   | { status: 'failed'; message: string }
 );
 
+type RestartProgress = (event: ProfileRestartResult | {
+  profile: string;
+  status: 'restarting' | 'connecting';
+}) => void;
+
 export class ProfileProcesses {
   private readonly operations = new Map<string, Promise<unknown>>();
   private restartBatch?: Promise<ProfileRestartResult[]>;
@@ -140,8 +145,8 @@ export class ProfileProcesses {
     });
   }
 
-  restartAll(): Promise<ProfileRestartResult[]> {
-    this.restartBatch ??= this.restartRunningServices().finally(() => {
+  restartAll(progress?: RestartProgress): Promise<ProfileRestartResult[]> {
+    this.restartBatch ??= this.restartRunningServices(progress).finally(() => {
       this.restartBatch = undefined;
     });
     return this.restartBatch;
@@ -181,26 +186,25 @@ export class ProfileProcesses {
     }
   }
 
-  private async restartRunningServices(): Promise<ProfileRestartResult[]> {
+  private async restartRunningServices(progress?: RestartProgress): Promise<ProfileRestartResult[]> {
     const paths = resolveAppPaths({ rootDir: this.rootDir });
     const root = await loadRootConfig(paths.configFile);
     const results: ProfileRestartResult[] = [];
     for (const profile of Object.keys(root?.profiles ?? {}).sort((a, b) => a.localeCompare(b))) {
+      let result: ProfileRestartResult;
       try {
-        const result = await this.serialize(profile, () => this.restartRunningService(profile));
-        results.push(result);
+        result = await this.serialize(profile, () => this.restartRunningService(profile, progress));
       } catch (err) {
-        results.push({
-          profile,
-          status: 'failed',
-          message: err instanceof Error ? err.message : String(err),
-        });
+        result = { profile, status: 'failed', message: err instanceof Error ? err.message : String(err) };
       }
+      // CLI 逐项输出，Web 批量操作仍返回完整结果。
+      results.push(result);
+      progress?.(result);
     }
     return results;
   }
 
-  private async restartRunningService(profile: string): Promise<ProfileRestartResult> {
+  private async restartRunningService(profile: string, progress?: RestartProgress): Promise<ProfileRestartResult> {
     const { rootDir } = this.paths(profile);
     const adapter = getServiceAdapter(profile, undefined, rootDir);
     if (!adapter) throw new Error('当前系统不支持后台运行');
@@ -216,9 +220,11 @@ export class ProfileProcesses {
     const pid = Number(adapter.parseStatus(adapter.describeStatus()).pid ?? 0);
     if (process.platform === 'darwin' ? pid <= 0 : !adapter.isRunning()) return skipped;
 
+    progress?.({ profile, status: 'restarting' });
     const result = await adapter.restart();
     if (!result.ok) throw new Error(result.stderr.trim() || `${adapter.platformName} 重启失败`);
 
+    progress?.({ profile, status: 'connecting' });
     const ready = await this.waitFor(async () => {
       const entry = await this.find(profile);
       if (!entry?.botName || entry.id === before?.id || entry.pid === pid) return false;
