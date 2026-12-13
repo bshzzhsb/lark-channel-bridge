@@ -16,6 +16,8 @@ import { toast } from "@/components/ui/sonner";
 import { apiGet, apiPost } from "@/lib/api";
 import type { AgentKind, OnboardState } from "@/lib/types";
 
+import { agents } from "./profiles/navigation";
+
 // New-profile wizard: scan a Feishu QR to create a fresh app (same flow as the
 // CLI `registerApp` wizard). The QR renders immediately; once scanned, the user
 // names the new profile and confirms — so there's no rush and it never
@@ -128,21 +130,18 @@ export function OnboardWizard({ onCreated }: { onCreated: (profile: string) => v
           <CheckCircle2 className="size-4" /> 应用已创建{botName ? `：${botName}` : ""}，确认后完成
         </div>
         <div className="space-y-1.5">
-          <Label>AI Agent</Label>
+          <Label htmlFor="kind">AI Agent</Label>
           <Select value={agentKind} onValueChange={(v) => setAgentKind(v as AgentKind)}>
-            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectTrigger id="kind"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="claude">Claude Code</SelectItem>
-              <SelectItem value="codex">Codex</SelectItem>
-              <SelectItem value="trae">TRAE CLI</SelectItem>
-              <SelectItem value="doubao">Doubao CLI</SelectItem>
-              <SelectItem value="agy">Antigravity CLI</SelectItem>
+              {agents.map(({ kind, label }) => <SelectItem key={kind} value={kind}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
         <div className="space-y-1.5">
-          <Label>Profile 名称</Label>
+          <Label htmlFor="profile-name">Profile 名称</Label>
           <Input
+            id="profile-name"
             value={profileName}
             onChange={(e) => setProfileName(e.target.value)}
             placeholder={agentKind}
@@ -166,7 +165,7 @@ export function OnboardWizard({ onCreated }: { onCreated: (profile: string) => v
   return (
     <div className="space-y-4">
       <div className="flex flex-col items-center gap-3 py-2">
-        <div className="flex size-[232px] items-center justify-center rounded-lg border bg-white p-4">
+        <div className="flex aspect-square w-full max-w-[232px] items-center justify-center rounded-lg border bg-white p-4">
           {qr ? (
             <QRCodeSVG value={qr.qrUrl} size={200} />
           ) : (
@@ -176,7 +175,7 @@ export function OnboardWizard({ onCreated }: { onCreated: (profile: string) => v
           )}
         </div>
         <p className="text-sm text-muted-foreground">
-          {phase === "error" ? "请重试" : "用飞书 App 扫码创建新应用，扫完再填 Profile 名称"}
+          {phase === "error" ? "请重试" : "使用飞书扫码创建应用，再设置 Profile 名称"}
         </p>
         {qr && (
           <p className="text-xs text-muted-foreground">
@@ -191,7 +190,7 @@ export function OnboardWizard({ onCreated }: { onCreated: (profile: string) => v
       {detected.length === 0 && (
         <p className="text-center text-xs text-muted-foreground">未检测到已安装的 agent，请安装 claude、codex、traecli、doubao 或 agy。</p>
       )}
-      <p className="text-center text-xs text-muted-foreground">扫码人会成为应用 owner，自动豁免访问控制。</p>
+      <p className="text-center text-xs text-muted-foreground">扫码人将成为应用所有者，自动豁免访问控制。</p>
     </div>
   );
 }

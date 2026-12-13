@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -68,19 +67,20 @@ export function AccessSettings({
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>访问控制</CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <section className="settings-section">
+      <div>
+        <h2>访问控制</h2>
+        <p className="mt-1 text-xs text-muted-foreground">在此处添加、移除和修改规则会直接保存。</p>
+      </div>
+      <div className="space-y-6">
         {team && (
           <p className="text-xs text-primary">
             团队版下访问控制不生效（任何人可用）；以下配置保留，切回个人版后恢复。
           </p>
         )}
         <AccessList
-          label="允许私聊的用户（open_id）"
-          placeholder="ou_..."
+          label="允许私聊的用户"
+          placeholder="输入用户 open_id，如 ou_..."
           ids={cfg.access.allowedUsers}
           onAdd={(id) => access("add", "user", id)}
           onRemove={(id) => access("remove", "user", id)}
@@ -101,14 +101,14 @@ export function AccessSettings({
         />
         <Separator />
         <AccessList
-          label="管理员（open_id）"
-          placeholder="ou_..."
+          label="管理员"
+          placeholder="输入用户 open_id，如 ou_..."
           ids={cfg.access.admins}
           onAdd={(id) => access("add", "admin", id)}
           onRemove={(id) => access("remove", "admin", id)}
         />
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -143,8 +143,8 @@ function AllowedChats({
           const override = chatRequireMention[id];
           const value = override === undefined ? "global" : override ? "on" : "off";
           return (
-            <div key={id} className="flex items-center gap-2 px-3 py-2">
-              <div className="min-w-0 flex-1">
+            <div key={id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <div className="min-w-0 basis-full sm:flex-1">
                 {chatNames[id] && <div className="truncate text-sm">{chatNames[id]}</div>}
                 <div className="truncate font-mono text-xs text-muted-foreground">{id}</div>
               </div>
@@ -152,11 +152,11 @@ function AllowedChats({
                 value={value}
                 onValueChange={(v) => onSetMention(id, v === "global" ? null : v === "on")}
               >
-                <SelectTrigger className="h-8 w-[150px]">
+                <SelectTrigger aria-label="群聊 @ 规则" className="h-8 w-[176px]">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="global">@：跟随全局（{globalRequire ? "需@" : "无需@"}）</SelectItem>
+                  <SelectItem value="global">跟随全局（{globalRequire ? "需 @" : "无需 @"}）</SelectItem>
                   <SelectItem value="on">需要 @</SelectItem>
                   <SelectItem value="off">无需 @</SelectItem>
                 </SelectContent>
@@ -168,11 +168,11 @@ function AllowedChats({
           );
         })}
       </div>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button variant="outline" onClick={() => setPickerOpen(true)}>
           选择群
         </Button>
-        <Input placeholder="或手动输入 oc_..." value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <Input className="min-w-32 flex-1" aria-label="群 ID" placeholder="或手动输入 oc_..." value={draft} onChange={(e) => setDraft(e.target.value)} />
         <Button
           variant="outline"
           onClick={() => {
@@ -184,7 +184,7 @@ function AllowedChats({
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        每个群可单独设置是否需要 @ bot；「跟随全局」时用上面「回复与运行」里的默认值。
+        每个群可单独设置是否需要 @ 机器人。「跟随全局」使用「常规设置」中的默认值。
       </p>
       <GroupPicker
         profile={profile}
@@ -228,7 +228,7 @@ function AccessList({
         ))}
       </div>
       <div className="flex gap-2">
-        <Input placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <Input aria-label={label} placeholder={placeholder} value={draft} onChange={(e) => setDraft(e.target.value)} />
         <Button
           variant="outline"
           onClick={() => {

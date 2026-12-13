@@ -97,7 +97,7 @@ function findOwningService(
       stopHint: flag === '--web-ui'
         ? '用旧版本的 lark-channel-bridge unregister --web-ui 清理旧控制台服务'
         : `lark-channel-bridge stop ${flag}`,
-      restartHint: flag === '--web-ui' ? '迁移到 lark-channel-bridge web-ui' : `lark-channel-bridge restart ${flag}`,
+      restartHint: flag === '--web-ui' ? '迁移到 lark-channel-bridge ui start' : `lark-channel-bridge restart ${flag}`,
     };
   }
   return undefined;

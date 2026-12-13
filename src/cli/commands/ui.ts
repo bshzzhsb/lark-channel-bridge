@@ -8,6 +8,7 @@ import { configureLogger } from '@/core/logger';
 import { mergeProcessEnv, spawnProcess } from '@/platform/spawn';
 import { acquireHostLock, type HostLock } from '@/runtime/host-lock';
 import { isAlive } from '@/runtime/registry';
+import { CONSOLE_PORT, resolvePublicOrigin, type WebUiOptions } from '@/ui/console-binding';
 import { INTERNAL_ROUTES } from '@/ui/internal-routes';
 import { startUiServer } from '@/ui/server';
 import { callLocal, readUiSidecar, removeUiSidecar, type UiSidecar, writeUiSidecar } from '@/ui/sidecar';
@@ -15,51 +16,72 @@ import { callLocal, readUiSidecar, removeUiSidecar, type UiSidecar, writeUiSidec
 import pkg from '../../../package.json';
 
 export interface RunUiOptions {
-  profile?: string;
   print?: boolean;
+  network?: boolean;
 }
 
-const CLI_TIMEOUT_MS = 10_000;
+const CLI_TIMEOUT_MS = 15_000;
+
+function networkUrl(sidecar: UiSidecar) {
+  return sidecar.publicOrigin && `${sidecar.publicOrigin}/?token=${sidecar.token}`;
+}
+
+function printConsole(sidecar: UiSidecar) {
+  console.log(sidecar.url);
+  if (sidecar.publicOrigin) console.log(`Network: ${networkUrl(sidecar)}`);
+}
 
 export async function runUi(opts: RunUiOptions = {}): Promise<void> {
   const sidecar = await runningConsole(resolveAppPaths().hostUiFile);
   if (!sidecar) {
-    console.error('未检测到运行中的控制台，请先运行 `lark-channel-bridge web-ui`。');
+    console.error('未检测到运行中的控制台，请先运行 `lark-channel-bridge ui start`。');
     process.exitCode = 1;
     return;
   }
+  const url = opts.network ? networkUrl(sidecar) : sidecar.url;
+  if (!url) throw new Error('请先配置外部 HTTPS 代理并使用 ui start --public-origin <来源> 启动。');
   if (opts.print) {
-    console.log(sidecar.url);
+    console.log(url);
     return;
   }
-  console.log(`打开控制台：${sidecar.url}`);
-  openBrowser(sidecar.url);
+  console.log(`打开控制台：${url}`);
+  openBrowser(url);
 }
 
-export async function runWebUi(): Promise<void> {
+export async function startUi(opts: WebUiOptions = {}): Promise<void> {
   const paths = resolveAppPaths();
+  const publicOrigin = resolvePublicOrigin(opts.publicOrigin);
   await withCommandLock(paths.hostLockFile, async () => {
     const existing = await runningConsole(paths.hostUiFile);
     if (existing) {
-      console.log(existing.url);
+      if (existing.port !== CONSOLE_PORT || (publicOrigin && existing.publicOrigin !== publicOrigin)) {
+        throw new Error('控制台已使用其他地址或端口运行，请先执行 lark-channel-bridge ui stop 再切换。');
+      }
+      printConsole(existing);
       return;
     }
     const entry = process.argv[1];
     if (!entry) throw new Error('无法找到 CLI 入口');
-    const child = spawnProcess(process.execPath, [resolve(entry), 'web-ui', 'serve'], {
+    const args = [resolve(entry), 'ui', 'serve'];
+    if (publicOrigin) args.push('--public-origin', publicOrigin);
+    const child = spawnProcess(process.execPath, args, {
       detached: true,
       windowsHide: true,
-      stdio: 'ignore',
+      stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
       env: mergeProcessEnv(process.env, { LARK_CHANNEL_HOME: resolve(paths.rootDir) }),
     });
     let error: Error | undefined;
     child.once('error', (err) => { error = err; });
+    child.once('message', (message) => {
+      if (typeof message === 'string') error = new Error(message);
+    });
+    child.channel?.unref();
     child.unref();
     const deadline = Date.now() + CLI_TIMEOUT_MS;
     do {
       const ready = await runningConsole(paths.hostUiFile);
       if (ready) {
-        console.log(ready.url);
+        printConsole(ready);
         return;
       }
       if (error) throw error;
@@ -70,7 +92,7 @@ export async function runWebUi(): Promise<void> {
   });
 }
 
-export async function stopWebUi(): Promise<void> {
+export async function stopUi(): Promise<void> {
   const paths = resolveAppPaths();
   await withCommandLock(paths.hostLockFile, async () => {
     const sidecar = await runningConsole(paths.hostUiFile);
@@ -93,8 +115,9 @@ export async function stopWebUi(): Promise<void> {
 }
 
 /** Internal entry point of the detached console process. */
-export async function serveWebUi(): Promise<void> {
+export async function serveUi(opts: WebUiOptions = {}): Promise<void> {
   const paths = resolveAppPaths();
+  const publicOrigin = resolvePublicOrigin(opts.publicOrigin);
   const lock = await acquireHostLock(paths.hostLockFile);
   if (!lock) return;
   configureLogger({ logsDir: paths.hostLogsDir });
@@ -118,12 +141,16 @@ export async function serveWebUi(): Promise<void> {
     server = await startUiServer({
       version: pkg.version,
       rootDir: paths.rootDir,
+      port: CONSOLE_PORT,
+      publicOrigin,
       consoleLifecycle: { instance, stop },
     });
-    await writeUiSidecar(paths.hostUiFile, server, { kind: 'console', instance });
+    await writeUiSidecar(paths.hostUiFile, server, { kind: 'console', instance, publicOrigin });
+    if (process.connected) process.disconnect();
     process.on('SIGINT', stop);
     process.on('SIGTERM', stop);
   } catch (err) {
+    if (process.connected) process.send?.((err as Error).message);
     await close();
     throw err;
   }

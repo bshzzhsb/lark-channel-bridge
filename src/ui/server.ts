@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
+import { resolveAppPaths } from '@/config/app-paths';
 import { readActiveProfile } from '@/config/profile/store';
 import { log } from '@/core/logger';
 
@@ -9,6 +10,8 @@ import consoleHtml from './generated/index.html';
 import { HttpError, readJsonBody, sendHtml, sendJson } from './http';
 import { INTERNAL_ROUTES } from './internal-routes';
 import { startLocalServer } from './local-server';
+import { readLogs } from './monitor/logs';
+import { readStats } from './monitor/stats';
 import { onboardCreate, onboardState, onboardValidate } from './onboard';
 import { profileFromRequest, profileRoute, runProfileRoute, uiProfile } from './profile/api';
 import { ProfileProcesses } from './profile/processes';
@@ -20,7 +23,11 @@ export async function startUiServer(deps: UiServerDeps): Promise<UiServerHandle>
   const processes = deps.processes ?? new ProfileProcesses(deps.rootDir);
   const server = await startLocalServer(
     (req, res, url) => route(req, res, deps, processes, url),
-    { port: deps.port, servePage: (res) => sendHtml(res, consoleHtml) },
+    {
+      port: deps.port,
+      publicOrigin: deps.publicOrigin,
+      servePage: (res) => sendHtml(res, consoleHtml),
+    },
   );
   log.info('ui', 'listening', { port: server.port });
   return server;
@@ -116,6 +123,17 @@ async function route(
   }
   if (path === '/api/onboard/state' && g) {
     sendJson(res, 200, await onboardState(rootDir));
+    return;
+  }
+
+  // 控制台直接读取已校验 Profile 的本地日志，离线和旧版本的机器人也可查看。
+  if (g && (path === '/api/logs' || path === '/api/stats')) {
+    const profile = await uiProfile(rootDir, url.searchParams.get('profile'));
+    const { logsDir } = resolveAppPaths({ rootDir, profile });
+    const data = path === '/api/logs'
+      ? await readLogs(logsDir, url.searchParams)
+      : await readStats(logsDir, url.searchParams.get('period') ?? '24h');
+    sendJson(res, 200, data);
     return;
   }
 

@@ -1,70 +1,47 @@
-import { type ReactNode,useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import { apiGet } from "@/lib/api";
-import type { OnboardState, Status } from "@/lib/types";
+import type { OnboardState } from "@/lib/types";
 import { OnboardWizard } from "@/views/OnboardWizard";
-import { ProfileDetail } from "@/views/ProfileDetail";
-import { ProfilesView } from "@/views/ProfilesView";
+import { Console } from "@/views/profiles/Console";
+import { Brand } from "@/views/profiles/Sidebar";
 
 export function App() {
-  const [onboard, setOnboard] = useState<OnboardState | null>(null);
-  const [status, setStatus] = useState<Status | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [onboard, setOnboard] = useState<OnboardState>();
+  const [error, setError] = useState("");
 
-  const refresh = useCallback(async () => {
+  const load = useCallback(async () => {
+    setError("");
     try {
-      const os = await apiGet<OnboardState>("/api/onboard/state");
-      setOnboard(os);
-      if (os.hasConfig) {
-        setStatus(await apiGet<Status>("/api/status").catch(() => null));
-      }
-      setError(null);
+      setOnboard(await apiGet<OnboardState>("/api/onboard/state"));
     } catch (e) {
       setError(String((e as Error).message ?? e));
     }
   }, []);
 
-  useEffect(() => { void refresh(); }, [refresh]);
-
-  if (error) return <Shell><p className="text-destructive text-sm">加载失败：{error}</p></Shell>;
-  if (!onboard) return <Shell><p className="text-muted-foreground text-sm">加载中…</p></Shell>;
-
-  if (!onboard.hasConfig) {
-    return (
-      <Shell>
-        <Card>
-          <CardHeader><CardTitle>初始化 AI 助手</CardTitle></CardHeader>
-          <CardContent>
-            <OnboardWizard onCreated={() => void refresh()} />
-          </CardContent>
-        </Card>
-        <Toaster />
-      </Shell>
-    );
-  }
+  useEffect(() => { void load(); }, [load]);
 
   return (
-    <Shell>
-      {selected ? (
-        <ProfileDetail profile={selected} onBack={() => { setSelected(null); void refresh(); }} />
-      ) : (
-        <>
-          <ProfilesView onOpen={setSelected} />
-          {status && (
-            <p className="mt-6 text-xs text-muted-foreground">
-              单主进程托管所有 profile · v{status.version} · {status.online} 个在线 · 改在线 profile 的配置即时生效
-            </p>
-          )}
-        </>
+    <>
+      {onboard?.hasConfig ? <Console initialProfile={onboard.activeProfile} /> : (
+        <main className="grid min-h-dvh place-content-center justify-items-center gap-6 bg-sidebar p-4">
+          <Brand />
+          {error ? (
+            <div role="alert" className="space-y-3 text-center text-sm text-destructive">
+              <p>加载失败：{error}</p>
+              <Button variant="outline" onClick={load}>重试</Button>
+            </div>
+          ) : onboard ? (
+            <section className="w-full max-w-md rounded-xl border bg-background p-6 shadow-sm sm:p-8">
+              <h1 className="mb-5 text-center text-xl font-semibold">初始化 AI 助手</h1>
+              <OnboardWizard onCreated={(name) => setOnboard({ ...onboard, hasConfig: true, activeProfile: name })} />
+            </section>
+          ) : <p className="text-sm text-muted-foreground">加载中…</p>}
+        </main>
       )}
       <Toaster />
-    </Shell>
+    </>
   );
-}
-
-function Shell({ children }: { children: ReactNode }) {
-  return <div className="mx-auto max-w-3xl p-6">{children}</div>;
 }

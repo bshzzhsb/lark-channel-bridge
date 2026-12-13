@@ -3,6 +3,7 @@ import os from 'node:os';
 import { createInterface } from 'node:readline';
 
 import { configureLogger, gcOldLogs, log, reportError } from '@/core/logger';
+import { importHistory } from '@/core/stats/history';
 import { loadTelemetryAdapter, telemetry } from '@/core/telemetry';
 import {
   assertReconnectAgentKindUnchanged,
@@ -71,14 +72,20 @@ export async function runStart(opts: StartOptions): Promise<void> {
     handleActiveBridgeMigrationConflict: migrationConflictHandler,
   });
   const { cfg, configPath, appPaths } = runtime;
-  configureLogger({ logsDir: appPaths.logsDir });
+  configureLogger({ logsDir: appPaths.logsDir, statistics: true });
   await loadTelemetryAdapter({
     version: pkg.version,
     appId: cfg.accounts.app.id,
     tenant: cfg.accounts.app.tenant,
     hostname: os.hostname(),
   });
-  await gcOldLogs();
+  // 先迁移历史数据再清理过期日志，数据库故障不阻止机器人启动。
+  try {
+    await importHistory(appPaths.logsDir);
+    await gcOldLogs();
+  } catch {
+    console.warn('Could not archive statistics. Keeping logs for retry.');
+  }
 
   let profileServer: UiServerHandle | undefined;
   let shuttingDown = false;

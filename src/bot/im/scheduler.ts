@@ -39,14 +39,15 @@ interface SchedulerDeps {
 }
 
 export function createBatchScheduler(deps: SchedulerDeps): PendingQueue {
-  const pending = new PendingQueue(DEBOUNCE_MS, (scope, batch) => {
+  const pending = new PendingQueue(DEBOUNCE_MS, (scope, batch, traceId) => {
     const first = batch[0];
 
     if (!first) return;
 
-    const release = blockPendingScope(pending, scope);
-
-    void withTrace({ chatId: first.chatId }, () => flushBatch(deps, pending, scope, batch, release));
+    void withTrace({ chatId: first.chatId, traceId }, () => {
+      const release = blockPendingScope(pending, scope);
+      return flushBatch(deps, pending, scope, batch, release);
+    });
   });
 
   return pending;

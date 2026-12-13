@@ -12,3 +12,11 @@ export interface LogContext {
 
 export type Level = 'info' | 'warn' | 'error';
 export type LogFields = Record<string, unknown>;
+
+export interface LogEntry extends Record<string, unknown> {
+  ts: string;
+  level: Level;
+  phase: string;
+  event: string;
+  traceId?: string;
+}

@@ -4,32 +4,30 @@
 
 :root {
   --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.53 0.2 262);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.53 0.2 262);
-  --success: oklch(0.6 0.13 155);
+  --background: #fff;
+  --foreground: #18181b;
+  --sidebar: #f7f8fa;
+  --selection: #eaf2ff;
+  --popover: var(--background);
+  --popover-foreground: var(--foreground);
+  --primary: #2563eb;
+  --primary-foreground: #fff;
+  --secondary: #f4f4f5;
+  --secondary-foreground: #3f3f46;
+  --muted: #ecedf0;
+  --muted-foreground: #71717a;
+  --accent: #f4f5f7;
+  --accent-foreground: var(--foreground);
+  --destructive: #dc2626;
+  --border: #e5e7eb;
+  --input: #dcdfe5;
+  --ring: var(--primary);
+  --success: #16a34a;
 }
 
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
   --popover: oklch(0.205 0 0);
   --popover-foreground: oklch(0.985 0 0);
   --primary: oklch(0.62 0.19 262);
@@ -48,10 +46,10 @@
 }
 
 @theme inline {
+  --color-sidebar: var(--sidebar);
+  --color-selection: var(--selection);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
   --color-popover: var(--popover);
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
@@ -80,8 +78,30 @@
   body {
     background-color: var(--background);
     color: var(--foreground);
-    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei",
-      -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei",
+      system-ui, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
+}
+
+@layer base {
+  button:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+}
+
+/* 仅让标签内容滚动，运行信息和保存栏始终可见。 */
+.settings-panel {
+  @apply mt-0 min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-wrap:anywhere];
+  margin-inline: -0.5rem;
+  padding-inline: 0.5rem;
+}
+
+.settings-section {
+  @apply space-y-5 py-6 sm:py-7;
+}
+
+.settings-section h2 {
+  @apply text-base font-semibold tracking-tight;
 }

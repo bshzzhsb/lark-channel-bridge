@@ -55,7 +55,7 @@ describe('kill on OS-managed processes', () => {
     expect(kill).not.toHaveBeenCalled();
     expect(errors.join('\n')).toContain('由 launchd (macOS) 托管');
     expect(errors.join('\n')).toContain('lark-channel-bridge unregister --web-ui');
-    expect(errors.join('\n')).toContain('lark-channel-bridge web-ui');
+    expect(errors.join('\n')).toContain('lark-channel-bridge ui start');
 
     exit.mockRestore();
     kill.mockRestore();

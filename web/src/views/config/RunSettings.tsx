@@ -1,15 +1,10 @@
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import type { ConfigView as ConfigData } from "@/lib/types";
 
 import { Field, SelectRow, ToggleRow } from "./FormFields";
 import { ModelSettings } from "./ModelSettings";
 
-export function RunSettings({
-  cfg,
-  change,
-}: {
+export function RunSettings({ cfg, change }: {
   cfg: ConfigData;
   change: (patch: Partial<ConfigData>) => void;
 }) {
@@ -17,134 +12,65 @@ export function RunSettings({
   const team = cfg.mode === "team";
 
   return (
-    <>
-      <Card>
-        <CardHeader className="flex-row items-center justify-between">
-          <CardTitle>运行模式</CardTitle>
-          <Badge variant={cfg.live ? "success" : "secondary"}>{cfg.live ? "即时生效" : "下次启动生效"}</Badge>
-        </CardHeader>
-        <CardContent className="space-y-3">
-          <Field
-            label="个人版 / 团队版"
-            hint="团队版：任何人 @ 即可使用（不做白名单）；CLI 强制只用应用身份。管理命令仍限 owner/管理员。"
-          >
-            <SelectRow
-              value={cfg.mode}
-              onChange={(v) => set("mode", v as ConfigData["mode"])}
-              options={[
-                ["personal", "个人版（默认）"],
-                ["team", "团队版"],
-              ]}
-            />
-          </Field>
-        </CardContent>
-      </Card>
+    <div className="divide-y">
+      <section className="settings-section">
+        <h2>运行模式</h2>
+        <Field label="使用范围" hint="团队版允许所有人 @ 机器人，管理命令仍限所有者和管理员使用。">
+          <SelectRow value={cfg.mode} onChange={(v) => set("mode", v as ConfigData["mode"])}
+            options={[["personal", "个人版（默认）"], ["team", "团队版"]]} />
+        </Field>
+        <Field label="lark-cli 身份策略" hint={team
+          ? "团队版强制使用应用身份，切回个人版后恢复此设置。"
+          : "允许用户身份后，机器人可访问已授权的日历、邮箱和云盘等个人资源。"}>
+          <SelectRow value={cfg.larkCliIdentity} onChange={(v) => set("larkCliIdentity", v as ConfigData["larkCliIdentity"])}
+            options={[["bot-only", "只允许应用身份"], ["user-default", "允许用户身份"]]} />
+        </Field>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>回复与运行</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <ModelSettings cfg={cfg} change={change} />
-          <Field label="消息回复方式">
-            <SelectRow
-              value={cfg.messageReply}
-              onChange={(v) => set("messageReply", v as ConfigData["messageReply"])}
-              options={[
-                ["markdown", "消息卡片（默认）"],
-                ["text", "纯文本"],
-              ]}
-            />
-          </Field>
-          <Field label="私聊回复位置">
-            <SelectRow
-              value={cfg.dmReplyPlacement}
-              onChange={(v) => set("dmReplyPlacement", v as ConfigData["dmReplyPlacement"])}
-              options={[
-                ["conversation", "对话回复（默认）"],
-                ["thread", "话题回复"],
-              ]}
-            />
-          </Field>
-          <Field label="普通群回复位置" hint="已在话题内的消息始终回复到当前话题。">
-            <SelectRow
-              value={cfg.groupReplyPlacement}
-              onChange={(v) => set("groupReplyPlacement", v as ConfigData["groupReplyPlacement"])}
-              options={[
-                ["conversation", "对话回复"],
-                ["thread", "话题回复（默认）"],
-              ]}
-            />
-          </Field>
-          <ToggleRow
-            label="工具调用显示"
-            hint="显示 bot 执行的命令与文件读写过程"
-            checked={cfg.showToolCalls}
-            onChange={(v) => set("showToolCalls", v)}
-          />
-          <Field label="COT 过程消息">
-            <SelectRow
-              value={cfg.cotMessages}
-              onChange={(v) => set("cotMessages", v as ConfigData["cotMessages"])}
-              options={[
-                ["off", "关闭"],
-                ["brief", "简略"],
-                ["detailed", "详细"],
-              ]}
-            />
-          </Field>
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="并发上限（1-50）">
-              <Input
-                type="number"
-                min={1}
-                max={50}
-                value={cfg.maxConcurrentRuns}
-                onChange={(e) => set("maxConcurrentRuns", Number(e.target.value))}
-              />
-            </Field>
-            <Field label="探活分钟（0=关闭）">
-              <Input
-                type="number"
-                min={0}
-                max={120}
-                value={cfg.runIdleTimeoutMinutes}
-                onChange={(e) => set("runIdleTimeoutMinutes", Number(e.target.value))}
-              />
-            </Field>
-          </div>
-          <ToggleRow
-            label="群里需要 @ bot（全局默认）"
-            hint="关闭后群里任何消息都会触发（需 im:message.group_msg 权限）。可在下方「允许响应的群」为单个群单独设置，优先级高于此项。"
-            checked={cfg.requireMentionInGroup}
-            onChange={(v) => set("requireMentionInGroup", v)}
-          />
-        </CardContent>
-      </Card>
+      <ModelSettings cfg={cfg} change={change} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>lark-cli 身份策略</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          <SelectRow
-            value={cfg.larkCliIdentity}
-            onChange={(v) => set("larkCliIdentity", v as ConfigData["larkCliIdentity"])}
+      <section className="settings-section">
+        <h2>消息与回复</h2>
+        <Field label="消息回复方式">
+          {/* 与飞书配置表单一致，旧卡片显示为消息卡片，未修改时保留原值。 */}
+          <SelectRow value={cfg.messageReply === "card" ? "markdown" : cfg.messageReply}
+            onChange={(v) => set("messageReply", v as ConfigData["messageReply"])}
             options={[
-              ["bot-only", "只允许应用身份"],
-              ["user-default", "允许用户身份"],
-            ]}
-          />
-          <p className="text-xs text-muted-foreground">
-            只允许应用身份：不访问个人资源。允许用户身份：可访问已授权用户的日历/邮箱/云盘等。
-          </p>
-          {team && (
-            <p className="text-xs text-primary">
-              ⚠️ 团队版已开启：本项被覆盖为「只允许应用身份」。切回个人版后恢复。
-            </p>
-          )}
-        </CardContent>
-      </Card>
-    </>
+              ["markdown", "消息卡片（默认）"], ["text", "纯文本"],
+            ]} />
+        </Field>
+        <Field label="私聊回复位置">
+          <SelectRow value={cfg.dmReplyPlacement}
+            onChange={(v) => set("dmReplyPlacement", v as ConfigData["dmReplyPlacement"])}
+            options={[["conversation", "对话回复（默认）"], ["thread", "话题回复"]]} />
+        </Field>
+        <Field label="普通群回复位置" hint="话题内的消息始终回复到当前话题。">
+          <SelectRow value={cfg.groupReplyPlacement}
+            onChange={(v) => set("groupReplyPlacement", v as ConfigData["groupReplyPlacement"])}
+            options={[["conversation", "对话回复"], ["thread", "话题回复（默认）"]]} />
+        </Field>
+        <ToggleRow label="群里需要 @ 机器人" checked={cfg.requireMentionInGroup}
+          hint="关闭后群内任何消息都会触发回复，需 im:message.group_msg 权限。可在「访问控制」中按群覆盖。"
+          onChange={(v) => set("requireMentionInGroup", v)} />
+        <ToggleRow label="显示工具调用" hint="展示机器人执行的命令与文件读写过程。"
+          checked={cfg.showToolCalls} onChange={(v) => set("showToolCalls", v)} />
+        <Field label="COT 过程消息">
+          <SelectRow value={cfg.cotMessages} onChange={(v) => set("cotMessages", v as ConfigData["cotMessages"])}
+            options={[["off", "关闭"], ["brief", "简略"], ["detailed", "详细"]]} />
+        </Field>
+      </section>
+
+      <section className="settings-section">
+        <h2>运行限制</h2>
+        <Field label="并发上限" hint="同时执行的任务数量，范围为 1–50。">
+          <Input type="number" min={1} max={50} value={cfg.maxConcurrentRuns}
+            onChange={(e) => set("maxConcurrentRuns", Number(e.target.value))} />
+        </Field>
+        <Field label="空闲超时（分钟）" hint="连续无输出达到设定时间后终止任务，设为 0 关闭探活。">
+          <Input type="number" min={0} max={120} value={cfg.runIdleTimeoutMinutes}
+            onChange={(e) => set("runIdleTimeoutMinutes", Number(e.target.value))} />
+        </Field>
+      </section>
+    </div>
   );
 }

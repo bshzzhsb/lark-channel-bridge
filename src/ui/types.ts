@@ -20,6 +20,7 @@ export interface UiServerDeps {
   version: string;
   rootDir?: string;
   port?: number;
+  publicOrigin?: string;
   processes?: ProfileProcesses;
   consoleLifecycle?: { instance: string; stop(): void };
 }

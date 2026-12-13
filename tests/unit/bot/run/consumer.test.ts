@@ -3,10 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent } from '@/agent/types';
 import type { RunHandle } from '@/bot/active-runs';
 import { consumeRun } from '@/bot/run/consumer';
+import { log } from '@/core/logger';
 
 const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 function harness(events: AsyncIterable<AgentEvent>, idleTimeoutMs = 50) {
   const stop = vi.fn(async () => {});
@@ -23,6 +24,18 @@ function harness(events: AsyncIterable<AgentEvent>, idleTimeoutMs = 50) {
 }
 
 describe('run event consumption', () => {
+  it('records one timed final event using the actual model', async () => {
+    const info = vi.spyOn(log, 'info');
+    async function* events(): AsyncIterable<AgentEvent> {
+      yield { type: 'system', model: 'actual' };
+      yield { type: 'done', terminationReason: 'normal' };
+    }
+    await harness(events()).consume();
+    expect(info.mock.calls.filter(([, event]) => event === 'final')).toEqual([
+      ['card', 'final', expect.objectContaining({ model: 'actual', terminal: 'done', durationMs: expect.any(Number) })],
+    ]);
+  });
+
   it('records session events and stops at the terminal event even if stdout stays open', async () => {
     let readAfterDone = false;
     async function* events(): AsyncIterable<AgentEvent> {
@@ -93,6 +106,7 @@ describe('run event consumption', () => {
   });
 
   it('clears its watchdog when event consumption fails', async () => {
+    const info = vi.spyOn(log, 'info');
     vi.useFakeTimers();
     async function* events(): AsyncIterable<AgentEvent> {
       yield { type: 'text', delta: 'partial' };
@@ -100,6 +114,7 @@ describe('run event consumption', () => {
     }
     const h = harness(events());
     await expect(h.consume()).rejects.toThrow('event source failed');
+    expect(info).toHaveBeenCalledWith('card', 'final', expect.objectContaining({ terminal: 'error' }));
     expect(vi.getTimerCount()).toBe(0);
   });
 });
