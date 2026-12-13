@@ -5,6 +5,7 @@ import type { ProcessEntry } from '@/runtime/registry';
 import { ProfileProcesses } from '@/ui/profile/processes';
 
 const mocks = vi.hoisted(() => ({
+  restartUi: vi.fn(),
   adapter: undefined as unknown as ServiceAdapter,
   getServiceAdapter: vi.fn(),
   matchesProfileService: vi.fn(),
@@ -18,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   readActiveProfile: vi.fn(),
   loadRootConfig: vi.fn(),
 }));
+
+vi.mock('@/cli/commands/ui', () => ({ restartUi: mocks.restartUi }));
 
 vi.mock('@/daemon/service-adapter', () => ({
   getServiceAdapter: mocks.getServiceAdapter,
@@ -554,6 +557,11 @@ function testProfileSelectionAndRestart() {
     }
     expect(mocks.adapter.start).not.toHaveBeenCalled();
     expect(mocks.adapter.stopAndDisableAutostart).not.toHaveBeenCalled();
+    expect(mocks.restartUi).toHaveBeenCalledWith({ onlyIfRunning: true });
+    const lines = log.mock.calls.map(([message]) => message);
+    expect(lines.slice(0, 4)).toEqual([
+      '正在检查后台 Bot 服务…', '正在重启 alpha…', '正在等待 alpha 重新连接飞书…', '✓ alpha 已重启',
+    ]);
     expect(log).toHaveBeenCalledWith('已重启 2 个 profile，跳过 2 个，失败 2 个');
     expect(error).toHaveBeenCalledWith('✗ rejected 重启失败：OS rejected restart');
     expect(error).toHaveBeenCalledWith(expect.stringContaining('foreign'));
@@ -573,6 +581,14 @@ function testShutdownAndCleanup() {
       { profile: 'codex-dev', status: 'failed', message: expect.stringContaining('未在规定时间内连接飞书') },
     ]);
     expect(mocks.adapter.restart).toHaveBeenCalledOnce();
+  });
+
+  it('reports a console failure even when all bots were skipped', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.loadRootConfig.mockResolvedValue(undefined);
+    mocks.restartUi.mockRejectedValueOnce(new Error('启动超时'));
+    await expect(runServiceRestartAll()).resolves.toBe(1);
+    expect(error).toHaveBeenCalledWith('✗ Web 控制台重启失败：启动超时');
   });
 
   it('treats an empty batch as a successful no-op', async () => {

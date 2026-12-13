@@ -15,6 +15,11 @@ export function useConfig(profile?: string, runtimeId?: string) {
   const path = profile && `/api/config?profile=${encodeURIComponent(profile)}`;
   const cfg = editor?.draft.profile === profile ? editor?.draft : undefined;
   const dirty = !!(cfg && editor && hasChanges(editor.saved, cfg));
+  const restart = editor?.saved.meeting.enabled !== cfg?.meeting.enabled ||
+    editor?.saved.meeting.pollIntervalMs !== cfg?.meeting.pollIntervalMs ||
+    (["agy", "doubao"] as const).some((kind) => {
+      return editor?.saved.permissions?.[kind]?.permissionMode !== cfg?.permissions?.[kind]?.permissionMode;
+    });
   const synced = !!cfg && editor?.runtimeId === runtimeId;
 
   useEffect(() => {
@@ -26,7 +31,7 @@ export function useConfig(profile?: string, runtimeId?: string) {
     void apiGet<ConfigView>(path).then((next) => {
       if (cancelled) return;
       // 启停会改变运行实例，保留当前 Profile 在其他标签页中尚未保存的字段。
-      setEditor((current) => current
+      setEditor((current) => current && hasChanges(current.saved, current.draft)
         ? { ...current, runtimeId, draft: syncRuntime(current.draft, next) }
         : { saved: next, draft: next, runtimeId });
     }).catch((e) => {
@@ -50,16 +55,23 @@ export function useConfig(profile?: string, runtimeId?: string) {
 
   async function submit(action: "reload" | "save") {
     if (!path || pending || (action === "save" && !cfg)) return;
+    if (action === "save" && cfg) {
+      const poll = cfg.meeting.pollIntervalMs;
+      if (!Number.isInteger(poll) || poll < 1000 || poll > 60000) {
+        setError("高级设置中的会议轮询间隔必须为 1000–60000 毫秒的整数");
+        return;
+      }
+    }
     setPending(action);
     try {
       const next = action === "save" && cfg
-        ? await apiPost<ConfigView>(path, settingsPayload(cfg))
+        ? await apiPost<ConfigView>(path, settingsPayload(cfg, editor?.saved))
         : await apiGet<ConfigView>(path);
       setEditor({ saved: next, draft: next, runtimeId });
       setError("");
       if (action === "save") {
-        toast.success(editor?.saved.meeting.enabled !== next.meeting.enabled
-          ? "已保存，会议开关需重启后生效"
+        toast.success(restart
+          ? "已保存，部分设置需重启后生效"
           : next.live ? "已保存，立即生效" : "已保存，下次启动生效");
       }
     } catch (e) {
@@ -69,5 +81,5 @@ export function useConfig(profile?: string, runtimeId?: string) {
     }
   }
 
-  return { cfg, dirty, error, pending, change, submit, meetingChanged: editor?.saved.meeting.enabled !== cfg?.meeting.enabled };
+  return { cfg, dirty, error, pending, change, submit, restart };
 }

@@ -1,12 +1,6 @@
 import type { AgentKind } from "../../../src/config/agent-kinds";
 
 export type { AgentKind };
-export type ProfileMode = "personal" | "team";
-export type LarkCliIdentity = "bot-only" | "user-default";
-export type MessageReply = "card" | "markdown" | "text";
-export type ReplyPlacement = "conversation" | "thread";
-export type CotMessages = "off" | "brief" | "detailed";
-
 export interface Status {
   hosted: boolean;
   version: string;
@@ -39,33 +33,7 @@ export type ProfileRestartResult = { profile: string } & (
   | { status: "failed"; message: string }
 );
 
-export interface ConfigView {
-  profile: string;
-  agentKind: AgentKind;
-  mode: ProfileMode;
-  model: string;
-  reasoningEffort?: string;
-  agentOptions?: Record<string,string>;
-  messageReply: MessageReply;
-  dmReplyPlacement: ReplyPlacement;
-  groupReplyPlacement: ReplyPlacement;
-  showToolCalls: boolean;
-  cotMessages: CotMessages;
-  maxConcurrentRuns: number;
-  runIdleTimeoutMinutes: number;
-  requireMentionInGroup: boolean;
-  larkCliIdentity: LarkCliIdentity;
-  meeting: MeetingConfig;
-  access: {
-    allowedUsers: string[];
-    allowedChats: string[];
-    admins: string[];
-    /** chat_id → per-chat @-mention override (overrides requireMentionInGroup). */
-    chatRequireMention: Record<string, boolean>;
-  };
-  /** True when edits are sent to the running profile. */
-  live?: boolean;
-}
+export type { ConfigView } from "../../../src/ui/api/types";
 
 /** A chat the bot is a member of, for the group picker. */
 export interface KnownChat {
@@ -98,19 +66,7 @@ export interface UserChat {
 
 // ── in-meeting agent ──────────────────────────────────────────────────────────
 
-export type MeetingRespondIn = "meeting" | "im" | "both";
-export type MeetingSummaryTarget = "origin" | "owner";
-
-export interface MeetingConfig {
-  enabled: boolean;
-  autoJoinOnInvite: boolean;
-  transcript: { keep: number; stabilizeMs: number };
-  respondIn: MeetingRespondIn;
-  trigger: string;
-  pollIntervalMs: number;
-  summaryOnEnd: boolean;
-  summaryTarget: MeetingSummaryTarget;
-}
+export type { MeetingConfig } from "../../../src/config/profile/types";
 
 export interface MeetingSessionInfo {
   meetingId: string;

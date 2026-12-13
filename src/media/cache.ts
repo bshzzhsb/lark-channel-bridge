@@ -21,6 +21,7 @@ export type LocalAttachment = NormalizedAttachment;
 
 export interface MediaResolveOptions extends Partial<AttachmentPolicyOptions> {
   cacheMaxBytes?: number;
+  cacheTtlMs?: number;
 }
 
 export interface ResourceRequest {
@@ -55,10 +56,11 @@ export class MediaCache {
     }
     const normalized = normalizeAttachments(candidates, options);
     await removeRejectedResolvedFiles(normalized);
-    if (typeof options.cacheMaxBytes === 'number') {
-      await enforceCacheMaxBytes(
+    if (options.cacheMaxBytes || options.cacheTtlMs) {
+      await enforceCacheLimits(
         this.rootDir,
-        options.cacheMaxBytes,
+        options.cacheMaxBytes ?? Infinity,
+        options.cacheTtlMs,
         new Set(
           normalized
             .filter((attachment) => attachment.decision === 'accepted')
@@ -189,12 +191,15 @@ async function hashFile(path: string): Promise<string> {
   return hash.digest('hex');
 }
 
-async function enforceCacheMaxBytes(
+async function enforceCacheLimits(
   root: string,
   maxBytes: number,
+  ttl: number | undefined,
   protectedPaths: ReadonlySet<string>,
 ): Promise<void> {
-  if (!Number.isFinite(maxBytes) || maxBytes <= 0) return;
+  // 在同一次扫描中清理过期文件和超额缓存，保留本轮已接受的附件。
+  const cutoff = ttl && ttl > 0 ? Date.now() - ttl : -Infinity;
+  if (!(maxBytes > 0)) maxBytes = Infinity;
   const files = await Promise.all(
     (await listFiles(root)).map(async (path) => {
       const fileStat = await stat(path);
@@ -205,7 +210,7 @@ async function enforceCacheMaxBytes(
   for (const file of files
     .filter((item) => !protectedPaths.has(item.path))
     .sort((a, b) => a.mtimeMs - b.mtimeMs)) {
-    if (total <= maxBytes) break;
+    if (total <= maxBytes && file.mtimeMs >= cutoff) break;
     await rm(file.path, { force: true });
     total -= file.size;
   }

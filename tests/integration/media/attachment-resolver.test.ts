@@ -70,7 +70,8 @@ describe('hash media attachment resolver', () => {
     expect((await stat(freshPath)).isFile()).toBe(true);
   });
 
-  it('enforces cacheMaxBytes without deleting files from the current resolution', async () => {
+  it.each([{ cacheMaxBytes: 11 }, { cacheTtlMs: 1000 }])(
+    'enforces %o without deleting files from the current resolution', async (limits) => {
     const root = await tempDir();
     const oldPath = join(root, 'old.bin');
     await writeFile(oldPath, 'old-cache-entry');
@@ -86,7 +87,7 @@ describe('hash media attachment resolver', () => {
           resource: { type: 'image', fileKey: 'img_secret_key' } as never,
         },
       ],
-      { cacheMaxBytes: bytes.length },
+      limits,
     );
 
     await expect(stat(oldPath)).rejects.toMatchObject({ code: 'ENOENT' });

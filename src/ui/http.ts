@@ -19,6 +19,10 @@ export function isLocalRequest(req: IncomingMessage): boolean {
   return true;
 }
 
+export function isUiToken(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+}
+
 /** Constant-time token check against `x-ui-token` header or `?token=`. */
 export function checkToken(req: IncomingMessage, url: URL, token: string): boolean {
   const provided =

@@ -2,7 +2,6 @@ import { RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
 import type { ConfigView as ConfigData } from "@/lib/types";
 
@@ -70,7 +69,12 @@ export function ModelSettings({
     };
   }, [cfg.profile, candidate, refresh]);
 
-  const noModels = data?.protocol === "acp" && !data.models.length;
+  // 模型列表可能为空或不包含已保存的自定义 ID，仍需显示当前选择。
+  const models = new Map<string, string>([["default", "跟随 CLI 默认"]]);
+  for (const { id, name } of data?.models ?? []) {
+    if (id && !models.has(id)) models.set(id, name || id);
+  }
+  if (candidate && !models.has(candidate)) models.set(candidate, candidate);
   const selected = data?.models.find((m) => (candidate ? m.id === candidate : m.isDefault));
   const speed = loading ? undefined : data?.options.find((o) => o.id === "speed");
 
@@ -109,30 +113,16 @@ export function ModelSettings({
       </div>
       {problem && <div className="text-xs text-destructive">{problem}</div>}
       <Field
-        label="模型 ID / 别名"
-        hint={
-          noModels
-            ? cfg.model
-              ? "ACP 未返回模型列表。已保留原设置，可点击恢复默认清除。"
-              : "ACP 未返回模型列表，将使用 Agent 默认模型。"
-            : "选择模型或输入自定义 ID。留空跟随 CLI 默认值，保存后下一轮生效。"
-        }
+        label="模型"
+        hint={data && !data.models.length
+          ? "Agent 未返回模型列表，可保留当前设置或恢复默认。"
+          : "保存后下一轮生效。"}
       >
-        <Input
-          disabled={noModels}
-          value={cfg.model}
-          list="agent-models"
-          placeholder="跟随 CLI 默认"
-          spellCheck={false}
-          onChange={(e) => pick(e.target.value)}
+        <SelectRow
+          value={candidate || "default"}
+          onChange={(v) => pick(v === "default" ? "" : v)}
+          options={[...models]}
         />
-        <datalist id="agent-models">
-          {data?.models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </datalist>
       </Field>
       {selected?.contextWindow && (
         <p className="text-xs text-muted-foreground">上下文窗口 {selected.contextWindow.toLocaleString()} tokens</p>

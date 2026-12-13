@@ -30,7 +30,7 @@ For a product walkthrough, see the [Feishu document](https://larkcommunity.feish
 
 ## Models and reasoning
 
-The web console and Feishu `/config` share per-profile settings. Select a model, then refresh its options in the Feishu form to see supported reasoning levels and speed settings. The web console refreshes automatically. A custom model ID takes precedence. Choose the default to clear an override. Changes apply on the next turn. Discovery is cached for five minutes and may create an empty ACP session. If a refresh fails, the UI labels cached results. Changes to reasoning effort or speed require valid model data. Expired results are for display only.
+The web console and Feishu `/config` share per-profile settings. Select a model, then refresh its options in the Feishu form to see supported reasoning levels and speed settings. The web console refreshes options automatically when you select a model from the dropdown. It preserves previously saved custom IDs. Choose the default to clear an override. Changes apply on the next turn. Discovery is cached for five minutes and may create an empty ACP session. If a refresh fails, the UI labels cached results. Changes to reasoning effort or speed require valid model data. Expired results are for display only.
 
 | Agent | Runtime | Discovery |
 | --- | --- | --- |
@@ -129,18 +129,25 @@ lark-channel-bridge restart --profile codex
 lark-channel-bridge status --profile codex
 ```
 
-Use `lark-channel-bridge restart --all` to restart every running OS-managed profile in the current `LARK_CHANNEL_HOME`. It skips stopped services and foreground `run` instances, reports each result, and exits with code `1` if any restart fails.
+Use `lark-channel-bridge restart --all` to restart running OS-managed profiles in the current `LARK_CHANNEL_HOME`, then the running web console. It prints progress as it goes and skips stopped services and foreground `run` instances. When the console is ready it prints the local and configured network links. Existing links remain valid. Keep the output private because the links contain the management token. The command continues after failures and exits with code `1` if any restart fails. Plain `restart` and `restart --profile <name>` affect only the selected bot.
 
 ### Local web console
 
 ```bash
 lark-channel-bridge ui start  # Start or reuse the background console and print its URL
+lark-channel-bridge ui restart  # Restart the console and print its URL without stopping bots
 lark-channel-bridge ui open   # Open the running console in a browser
 lark-channel-bridge ui url    # Print the URL
 lark-channel-bridge ui stop   # Stop the console independently of the bots
 ```
 
-The console can start before any profiles exist. It manages profiles in the current `LARK_CHANNEL_HOME`, including bots launched with `run` or `start`. Settings for running bots apply immediately. Starting a profile from the console creates or reuses its OS service and enables autostart. Stopping a service-backed profile disables autostart. Bots keep running when the console closes.
+Run `ui restart` after an upgrade or rebuild. It starts the console if stopped. Both `ui restart` and `restart --all` preserve a running console’s token and `--public-origin` by default. Refresh your existing tab. Running `ui restart --rotate-token`, changing `--public-origin`, or stopping and starting the console issues a new token and invalidates old links. Run `ui open` to open the new URL.
+
+The console can start before any profiles exist. It manages profiles in the current `LARK_CHANNEL_HOME`, including bots launched with `run` or `start`. Most settings take effect on the next turn. Starting a profile from the console creates or reuses its OS service and enables autostart. Stopping a service-backed profile disables autostart. Bots keep running when the console closes.
+
+Use the profile header to set the CLI default. General settings include the default working directory and execution permissions. Advanced settings include attachment limits, cache retention, process stop grace time and meeting polling. Cache cleanup runs when processing attachments. Restart after changing the polling interval or native AGY or Doubao approval mode.
+
+Stop the profile and use the local console’s advanced startup dialog to change the agent, executable, Codex environment or application credentials. Switching agents resets model, reasoning and speed selections. New App Secrets are validated and encrypted. The JSON fields edit secret references, providers and defaults. Preserve masked values and keep plaintext secrets out of JSON. Global changes apply to all profiles that inherit these settings.
 
 The sidebar groups profiles by agent. Select a profile to view its status, start or stop it, view its overview and logs, or edit its general settings, meetings, or access controls. This selection leaves the CLI default unchanged. On narrow screens, open the sidebar from the menu.
 
@@ -157,8 +164,7 @@ Each profile stores statistics in `~/.lark-channel/profiles/<profile>/stats.db` 
 The console serves HTTP only on `127.0.0.1:8443`. For LAN access, run your own HTTPS reverse proxy on the same host. Forward to `http://127.0.0.1:8443`, preserve the external Host (including port), set `X-Forwarded-Proto: https`, and restrict access to trusted clients. The proxy manages certificates and runs independently of the console.
 
 ```bash
-lark-channel-bridge ui stop
-lark-channel-bridge ui start --public-origin https://192.168.1.10:8188
+lark-channel-bridge ui restart --public-origin https://192.168.1.10:8188
 lark-channel-bridge ui url --network
 ```
 

@@ -56,6 +56,27 @@ describe('console settings drafts', () => {
     expect(syncRuntime(draft, latest)).toEqual({ ...draft, live: true, access: latest.access });
   });
 
+  it('sends edited execution fields across tabs and omits untouched permissions', () => {
+    const original: ConfigView = { ...saved, workspace: '/project', agentStopGraceMs: 5000,
+      permissions: { defaultAccess: 'workspace', maxAccess: 'full' } };
+    const draft = { ...original, workspace: '/other', agentStopGraceMs: 3000 };
+    expect(hasChanges(original, draft)).toBe(true);
+    const payload = settingsPayload(draft, original);
+    expect(payload).toMatchObject({ workspace: '/other', agentStopGraceMs: 3000 });
+    expect(payload).not.toHaveProperty('permissions');
+    expect(hasChanges(original, { ...draft, workspace: '/project', agentStopGraceMs: 5000 })).toBe(false);
+  });
+
+  it('tracks attachment edits while preserving the saved snapshot', () => {
+    const attachments = { maxBytes: 100, maxFileBytes: 80, imageMaxBytes: 80, maxCount: 3,
+      cacheMaxBytes: 500, cacheTtlMs: 5000 };
+    const original = { ...saved, attachments };
+    const draft = { ...original, attachments: { ...attachments, cacheTtlMs: 1000 } };
+    expect(settingsPayload(draft, original).attachments?.cacheTtlMs).toBe(1000);
+    expect(hasChanges(original, draft)).toBe(true);
+    expect(original.attachments.cacheTtlMs).toBe(5000);
+  });
+
   it('does not merge draft fields across profile boundaries', () => {
     const next = { ...saved, profile: 'backend', agentKind: 'codex' as const };
     expect(syncRuntime({ ...saved, model: 'custom' }, next)).toBe(next);

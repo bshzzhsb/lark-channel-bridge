@@ -1,4 +1,4 @@
-import { ChartNoAxesCombined, Check, Logs, RefreshCw, Settings2, ShieldCheck, Video } from "lucide-react";
+import { ChartNoAxesCombined, Check, Logs, RefreshCw, Settings2, ShieldCheck, SlidersHorizontal, Video } from "lucide-react";
 import { useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -6,6 +6,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import type { LogEntry } from "../../../../src/ui/monitor/types";
 import { AccessSettings } from "../config/AccessSettings";
+import { AdvancedSettings } from "../config/AdvancedSettings";
 import { MeetingSettings } from "../config/MeetingSettings";
 import { RunSettings } from "../config/RunSettings";
 import type { useConfig } from "../config/useConfig";
@@ -17,6 +18,7 @@ const tabs = [
   { value: "general", label: "常规设置", Icon: Settings2 },
   { value: "meeting", label: "会议", Icon: Video },
   { value: "access", label: "访问控制", Icon: ShieldCheck },
+  { value: "advanced", label: "高级设置", Icon: SlidersHorizontal },
   { value: "logs", label: "日志", Icon: Logs },
 ];
 
@@ -26,7 +28,7 @@ export function ProfileTabs({ profile, editor, runtimeId, onReload }: {
   runtimeId?: string;
   onReload: () => void;
 }) {
-  const { cfg, dirty, pending, error, submit, change, meetingChanged } = editor;
+  const { cfg, dirty, pending, error, submit, change, restart } = editor;
   const [tab, setTab] = useState("overview");
   const [focusedLog, setFocusedLog] = useState<LogEntry>();
   const settings = tab !== "overview" && tab !== "logs";
@@ -37,14 +39,14 @@ export function ProfileTabs({ profile, editor, runtimeId, onReload }: {
     </div>
   );
 
-  const saveHint = meetingChanged ? "会议开关需重启后生效" : cfg?.live ? "保存后即时生效" : "保存后下次启动生效";
+  const saveHint = restart ? "部分设置需重启后生效" : cfg?.live ? "保存后即时生效" : "保存后下次启动生效";
 
   return (
     <Tabs value={tab} onValueChange={(value) => { setFocusedLog(undefined); setTab(value); }} className="flex min-h-0 flex-1 flex-col">
-      <TabsList aria-label="Profile 工作区" className="h-12 shrink-0 justify-between gap-1 overflow-x-auto sm:justify-start rounded-none border-b bg-transparent p-0 sm:gap-5 lg:gap-8">
+      <TabsList aria-label="Profile 工作区" className="h-12 shrink-0 justify-start gap-4 overflow-x-auto sm:justify-start rounded-none border-b bg-transparent p-0 sm:gap-5 lg:gap-8">
         {tabs.map(({ value, label, Icon }) => (
           <TabsTrigger key={value} value={value}
-            className="h-full gap-2 rounded-none border-b-2 border-transparent px-0.5 hover:text-foreground data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:shadow-none">
+            className="h-full shrink-0 gap-2 rounded-none border-b-2 border-transparent px-0.5 hover:text-foreground data-[state=active]:border-primary data-[state=active]:text-primary data-[state=active]:shadow-none">
             <Icon className="hidden size-4 sm:block" />{label}
           </TabsTrigger>
         ))}
@@ -63,6 +65,9 @@ export function ProfileTabs({ profile, editor, runtimeId, onReload }: {
         </TabsContent>
         <TabsContent value="meeting" className="settings-panel">
           <MeetingSettings profile={cfg.profile} cfg={cfg.meeting} onChange={(meeting) => change({ meeting })} />
+        </TabsContent>
+        <TabsContent value="advanced" className="settings-panel">
+          <AdvancedSettings cfg={cfg} change={change} dirty={dirty} reload={onReload} />
         </TabsContent>
         <TabsContent value="access" className="settings-panel">
           <AccessSettings cfg={cfg} runtimeId={runtimeId} onChange={(access) => change({ access })} />

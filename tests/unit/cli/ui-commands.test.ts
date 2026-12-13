@@ -1,11 +1,11 @@
 import { Command } from 'commander';
 import { describe, expect, it, vi } from 'vitest';
 
-import { runUi, serveUi, startUi, stopUi } from '@/cli/commands/ui';
+import { restartUi, runUi, serveUi, startUi, stopUi } from '@/cli/commands/ui';
 import { registerUi } from '@/cli/ui-commands';
 
 vi.mock('@/cli/commands/ui', () => ({
-  runUi: vi.fn(), serveUi: vi.fn(), startUi: vi.fn(), stopUi: vi.fn(),
+  restartUi: vi.fn(), runUi: vi.fn(), serveUi: vi.fn(), startUi: vi.fn(), stopUi: vi.fn(),
 }));
 
 describe('console commands', () => {
@@ -13,6 +13,9 @@ describe('console commands', () => {
     ['ui start', startUi, {}],
     ['ui start --public-origin https://host', startUi, { publicOrigin: 'https://host' }],
     ['ui serve --public-origin https://host', serveUi, { publicOrigin: 'https://host' }],
+    ['ui restart', restartUi, {}],
+    ['ui restart --rotate-token', restartUi, { rotateToken: true }],
+    ['ui restart --public-origin https://host', restartUi, { publicOrigin: 'https://host' }],
     ['ui stop', stopUi, {}],
     ['ui open --network', runUi, { network: true }],
     ['ui url', runUi, { print: true }],

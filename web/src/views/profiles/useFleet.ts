@@ -6,7 +6,7 @@ import type { BotInfo, ProfileInfo, ProfileRestartResult, Status } from "@/lib/t
 
 import { selectProfile } from "./navigation";
 
-type Action = "start" | "stop" | "restart-all";
+type Action = "activate" | "start" | "stop" | "restart-all";
 
 export function useFleet(initialProfile?: string) {
   const [profiles, setProfiles] = useState<ProfileInfo[]>();
@@ -61,7 +61,7 @@ export function useFleet(initialProfile?: string) {
         setResults(response.results);
       } else {
         await apiPost(`/api/profiles/${action}`, { profile: profile.name });
-        toast.success(`已${action === "start" ? "启动" : "停止"} ${profile.name}`);
+        toast.success(action === "activate" ? `已将 ${profile.name} 设为默认 Profile` : `已${action === "start" ? "启动" : "停止"} ${profile.name}`);
       }
     } catch (e) {
       toast.error(String((e as Error).message ?? e));

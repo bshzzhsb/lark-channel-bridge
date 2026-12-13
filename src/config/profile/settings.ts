@@ -19,6 +19,7 @@ import { log } from '@/core/logger';
 
 import {
   applyProfileLarkCliIdentity,
+  type ExecutionPatch,
   type MutableProfileState,
   savePreferencesConfig,
 } from '../config-ops';
@@ -162,6 +163,7 @@ export async function applySettings(
   settings: ProfileSettings,
   live: boolean,
   meeting?: MeetingConfig,
+  execution?: ExecutionPatch,
 ) {
   const {
     mode,
@@ -188,6 +190,7 @@ export async function applySettings(
       larkCliIdentity,
       mode,
       meeting,
+      execution,
     );
   } catch (error) {
     let rollback: SettingsApplyError['rollback'] = 'none';

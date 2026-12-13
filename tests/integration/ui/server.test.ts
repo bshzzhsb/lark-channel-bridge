@@ -162,7 +162,79 @@ function stubService(installed: boolean, running = false) {
   return adapter;
 }
 
+describe('console execution and startup settings', () => {
+  it.each(['claude', 'work'])('persists execution settings on %s and rejects invalid changes atomically', async (profile) => {
+    const url = '/api/config?profile=' + profile;
+    const permissions = { defaultAccess: 'workspace', maxAccess: 'workspace' };
+    const patch = { workspace: rootDir, permissions, agentStopGraceMs: 700,
+      attachments: { maxCount: 3, cacheTtlMs: 12345 }, meeting: { pollIntervalMs: 4100 } };
+    const saved = await post(url, handle.token, patch);
+    expect(saved.status).toBe(200);
+    expect(await json(saved)).toMatchObject({ ...patch, workspace: expect.any(String) });
+    const root = (await loadRootConfig(configPath))!;
+    expect(root.migrations?.permissionDefaultsV1).toContain(profile);
+    expect(root.profiles[profile]).toMatchObject({ permissions, preferences: { agentStopGraceMs: 700 },
+      attachments: { maxCount: 3, maxBytes: 104857600 }, sandbox: { maxMode: 'workspace-write' } });
+    if (profile === 'claude') expect(online.get(profile)?.profileConfig.permissions).toEqual(permissions);
+    for (const invalid of [{ workspace: '/' }, { agentStopGraceMs: 0 }, { attachments: { maxCount: -1 } },
+      { permissions: { ...permissions, defaultAccess: 'full' } }]) {
+      expect((await post(url, handle.token, { ...invalid, mode: 'team' })).status).toBe(400);
+    }
+    expect(await loadRootConfig(configPath)).toEqual(root);
+  });
+
+  it('protects startup secrets, rejects online and stale changes, and switches agents offline', async () => {
+    const path = '/api/profiles/startup?profile=';
+    expect((await post(path + 'claude', handle.token, {})).status).toBe(409);
+    const url = path + 'work';
+    const initial = await json(await get(url, handle.token));
+    expect(JSON.stringify(initial)).not.toContain('APP_SECRET');
+    const patch = { ...initial, agentKind: 'codex', binaries: { codex: process.execPath },
+      appSecret: '', inheritCodexHome: false, ignoreUserConfig: true, codexHome: rootDir,
+      globalSecrets: { providers: { custom: { source: 'exec', command: 'private-command',
+        args: ['private-arg'], env: { KEY: 'private-value' } } }, defaults: { exec: 'custom' } } };
+    expect((await post(url, handle.token, patch)).status).toBe(200);
+    expect((await post(url, handle.token, patch)).status).toBe(409);
+    const next = await json(await get(url, handle.token));
+    expect(JSON.stringify(next)).not.toContain('private-');
+    expect(next).toMatchObject({ agentKind: 'codex', inheritCodexHome: false, codexHome: rootDir });
+    next.globalSecrets.providers.custom.maxOutputBytes = 1024;
+    expect((await post(url, handle.token, { ...next, appSecret: '' })).status).toBe(200);
+    const root = (await loadRootConfig(configPath))!;
+    expect(root.secrets?.providers?.custom).toEqual({ ...patch.globalSecrets.providers.custom, maxOutputBytes: 1024 });
+    expect(root.profiles.work?.accounts.app.secret).toBe(app.secret);
+  });
+
+  it('validates replacement credentials and stores only a reference', async () => {
+    const url = '/api/profiles/startup?profile=work';
+    const initial = await json(await get(url, handle.token));
+    const body = { ...initial, tenant: 'lark', appId: 'cli_new', appSecret: 'not-for-display' };
+    vi.mocked(validateAppCredentials).mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true });
+    expect((await post(url, handle.token, body)).status).toBe(400);
+    expect((await post(url, handle.token, body)).status).toBe(200);
+    expect(await readFile(configPath, 'utf8')).not.toContain(body.appSecret);
+    const next = await json(await get(url, handle.token));
+    expect(next).toMatchObject({ appId: 'cli_new', tenant: 'lark', reference: { source: 'exec', provider: 'bridge' } });
+    expect(JSON.stringify(next)).not.toContain(body.appSecret);
+  });
+});
+
 describe('standalone UI server / discovery and request checks', () => {
+  it('keeps the old URL valid across a console restart until token rotation', async () => {
+    const { token, url, port } = handle;
+    await handle.close();
+    handle = await startUiServer({
+      version: 'test', rootDir, port,
+      consoleLifecycle: { instance: 'replacement', inheritedToken: token, stop: () => {} },
+    });
+    expect(handle.url).toBe(url);
+    expect((await get('/api/status', token)).status).toBe(200);
+    await handle.close();
+    handle = await startUiServer({ version: 'test', rootDir, port });
+    expect((await get('/api/status', token)).status).toBe(401);
+    expect((await get('/api/status', handle.token)).status).toBe(200);
+  });
+
   it('reads redacted per-profile logs and statistics locally even when the bot is offline', async () => {
     const { logsDir } = resolveAppPaths({ profile: 'work', rootDir });
     const now = new Date();

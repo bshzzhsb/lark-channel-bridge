@@ -15,6 +15,7 @@ import { readStats } from './monitor/stats';
 import { onboardCreate, onboardState, onboardValidate } from './onboard';
 import { profileFromRequest, profileRoute, runProfileRoute, uiProfile } from './profile/api';
 import { ProfileProcesses } from './profile/processes';
+import { saveStartup, startupView } from './profile/startup';
 import { finishQrRegistration, qrStatus, startQrRegistration } from './qr-register';
 import type { UiServerDeps, UiServerHandle } from './types';
 
@@ -25,6 +26,7 @@ export async function startUiServer(deps: UiServerDeps): Promise<UiServerHandle>
     (req, res, url) => route(req, res, deps, processes, url),
     {
       port: deps.port,
+      inheritedToken: deps.consoleLifecycle?.inheritedToken,
       publicOrigin: deps.publicOrigin,
       servePage: (res) => sendHtml(res, consoleHtml),
     },
@@ -91,6 +93,19 @@ async function route(
       throw new HttpError(500, err instanceof Error ? err.message : String(err));
     }
     sendJson(res, 200, { ok: true, profile });
+    return;
+  }
+  // 可执行路径与密钥提供方可改变本机启动命令，仅允许本机控制台维护。
+  if (path === '/api/profiles/startup' && (g || p)) {
+    if (req.headers['x-forwarded-proto'] !== undefined) throw new HttpError(403, '请在本机控制台修改启动设置');
+    const profile = await uiProfile(rootDir, url.searchParams.get('profile'));
+    if (g) {
+      sendJson(res, 200, await startupView(profile, rootDir));
+      return;
+    }
+    if (await processes.find(profile)) throw new HttpError(409, '请先停止该 Profile');
+    const body = await readJsonBody(req);
+    sendJson(res, 200, await processes.editOffline(profile, () => saveStartup(profile, body, rootDir)));
     return;
   }
   if (path === '/api/profiles/activate' && p) {

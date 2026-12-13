@@ -6,6 +6,7 @@ import type { AgentKind } from '@/config/profile/schema';
 import {
   createRootConfig,
   loadRootConfig,
+  markPermissionDefaultsMigration,
   readActiveProfile,
   saveRootConfig,
   withConfigFileLock,
@@ -163,7 +164,8 @@ export async function writeNewProfile(
     }
     root.profiles[profile] = { ...profileConfig, secrets: undefined };
     if (!root.secrets && encrypted.secrets) root.secrets = encrypted.secrets;
-    await saveRootConfig(root, appPaths.configFile);
+    root.activeProfile = profile;
+    await saveRootConfig(markPermissionDefaultsMigration(root, profile), appPaths.configFile);
   });
   await writeActiveProfile(appPaths.rootDir, profile);
 

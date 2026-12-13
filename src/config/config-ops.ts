@@ -8,6 +8,7 @@ import { setSecret } from './keystore';
 import type { ProfileAccess, ProfileConfig, ProfileMode } from './profile/schema';
 import {
   loadRootConfig,
+  markPermissionDefaultsMigration,
   runtimeProfileConfig,
   saveRootConfig,
   withConfigFileLock,
@@ -155,6 +156,9 @@ export async function saveAccountConfig(
   state.cfg = runtimeProfileConfig(root, state.profile);
 }
 
+export type ExecutionPatch = Partial<Pick<ProfileConfig,
+  'workspaces' | 'permissions' | 'sandbox' | 'permissionSource' | 'attachments'>>;
+
 /**
  * Persist preferences + deployment mode + lark-cli identity + require-mention
  * under the config file lock, refreshing in-memory state. Stores the user's
@@ -169,6 +173,7 @@ export async function savePreferencesConfig(
   mode: ProfileMode,
   /** In-meeting agent settings; omitted by callers that don't edit them. */
   meeting?: ProfileConfig['meeting'],
+  execution?: ExecutionPatch,
 ): Promise<void> {
   const larkCli = {
     identityPreset: larkCliIdentity,
@@ -181,6 +186,7 @@ export async function savePreferencesConfig(
   await withConfigFileLock(state.configPath, async () => {
     const root = await loadRootConfig(state.configPath);
     if (!root) {
+      if (execution && Object.keys(execution).length) throw Error('请先迁移至 v2 配置');
       state.cfg.preferences = preferences;
       state.profileConfig.larkCli = larkCli;
       state.profileConfig.mode = mode;
@@ -194,6 +200,7 @@ export async function savePreferencesConfig(
     const { requireMentionInGroup: _requireMention, access: _access, ...profilePreferences } = preferences;
     root.profiles[state.profile] = {
       ...profile,
+      ...execution,
       mode,
       preferences: {
         ...profile.preferences,
@@ -206,7 +213,8 @@ export async function savePreferencesConfig(
       ...(meeting ? { meeting } : {}),
       larkCli,
     };
-    await saveRootConfig(root, state.configPath);
+    // 显式选择的 workspace 不能在首次启动时被识别为旧版默认权限。
+    await saveRootConfig(execution?.permissions ? markPermissionDefaultsMigration(root, state.profile) : root, state.configPath);
     state.profileConfig = root.profiles[state.profile]!;
     state.cfg = runtimeProfileConfig(root, state.profile);
   });

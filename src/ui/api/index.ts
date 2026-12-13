@@ -3,6 +3,7 @@ import { type MutableProfileState } from '@/config/config-ops';
 import { type MeetingConfig } from '@/config/profile/schema';
 import { applySettings, clampInt, prepareSettings } from '@/config/profile/settings';
 import {
+  getAgentStopGraceMs,
   getCotMessages,
   getMaxConcurrentRuns,
   getMessageReplyMode,
@@ -15,6 +16,7 @@ import { log } from '@/core/logger';
 
 import { HttpError } from '../http';
 import type { UiRuntime } from '../types';
+import { parseExecution } from './execution';
 import { asRecord } from './input';
 import type { ConfigView } from './types';
 
@@ -37,6 +39,10 @@ export function buildConfigView(state: MutableProfileState, live = false): Confi
   return {
     profile: state.profile,
     agentKind,
+    workspace: state.profileConfig.workspaces.default ?? '',
+    permissions: state.profileConfig.permissions,
+    attachments: state.profileConfig.attachments,
+    agentStopGraceMs: getAgentStopGraceMs(state.cfg),
     mode: state.profileConfig.mode,
     reasoningEffort: state.cfg.preferences?.reasoningEffort,
     agentOptions: state.cfg.preferences?.agentOptions,
@@ -116,8 +122,9 @@ async function saveConfigView(
     throw new HttpError(400, error instanceof Error ? error.message : String(error));
   });
 
+  const execution = await parseExecution(input, state.profileConfig, settings.nextPreferences);
   try {
-    await applySettings(state, settings, live, meeting);
+    await applySettings(state, settings, live, meeting, execution);
   } catch (err) {
     throw new HttpError(500, err instanceof Error ? err.message : String(err));
   }

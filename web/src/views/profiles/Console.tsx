@@ -97,7 +97,7 @@ export function Console({ initialProfile }: { initialProfile?: string }) {
           {profile ? (
             <>
               <RuntimeHeader profile={profile} bots={bots} pending={busy || editor.pending}
-                onToggle={() => profile.running ? setStopTarget(profile.name) : void run("start")} />
+                onActivate={() => void run("activate")} onToggle={() => profile.running ? setStopTarget(profile.name) : void run("start")} />
               <ProfileTabs key={profile.name} profile={profile.name} editor={editor} runtimeId={bots[0]?.id}
                 onReload={() => request({ type: "reload" })} />
             </>
@@ -126,7 +126,7 @@ export function Console({ initialProfile }: { initialProfile?: string }) {
           <DialogHeader>
             <DialogTitle>放弃未保存的修改？</DialogTitle>
             <DialogDescription>
-              {destination?.type === "reload" ? "重新加载" : "切换 Profile"}会丢弃常规设置和会议中的未保存修改。
+              {destination?.type === "reload" ? "重新加载" : "切换 Profile"}会丢弃所有未保存的设置。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

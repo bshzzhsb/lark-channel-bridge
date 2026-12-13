@@ -16,6 +16,7 @@ import {
   formatServiceStderr,
   reportConnectAfter,
 } from './service-startup';
+import { restartUi } from './ui';
 
 export interface ServiceStartOptions {
   profile?: string;
@@ -149,12 +150,7 @@ export async function runServiceStop(opts: ServiceProfileOptions = {}): Promise<
   console.log('  通过 `start` 可再次重启');
 }
 
-/**
- * `bridge restart` — bounce the running daemon in place.
- *
- * If the service is not running (stopped or never started), behaves like
- * `start` and goes through the full install + start path.
- */
+// 单个 Profile 的重启不影响共享控制台；已安装但停止的服务直接启动。
 export async function runServiceRestart(opts: ServiceProfileOptions = {}): Promise<void> {
   const profile = await resolveServiceProfile(opts.profile);
   const adapter = requireAdapter('restart', profile);
@@ -163,30 +159,44 @@ export async function runServiceRestart(opts: ServiceProfileOptions = {}): Promi
     process.exit(1);
   }
   if (adapter.isRunning()) {
+    console.log(`正在重启 ${profile}…`);
     await reportConnectAfter('restarted', profile, adapter.restart);
     return;
   }
+  console.log(`${profile} 未运行，正在启动…`);
   await reportConnectAfter('started', profile, adapter.start);
 }
 
 export async function runServiceRestartAll(): Promise<number> {
-  const results = await new ProfileProcesses(paths.rootDir).restartAll();
-  let restarted = 0;
-  let skipped = 0;
-  let failed = 0;
-  for (const result of results) {
-    if (result.status === 'restarted') {
-      restarted++;
-      console.log(`✓ ${result.profile} 已重启`);
-    } else if (result.status === 'skipped') {
-      skipped++;
-      console.log(`  ${result.profile} 已跳过：${result.message}`);
-    } else {
-      failed++;
-      console.error(`✗ ${result.profile} 重启失败：${result.message}`);
-    }
+  console.log('正在检查后台 Bot 服务…');
+  let failed = false;
+  try {
+    const results = await new ProfileProcesses(paths.rootDir).restartAll((event) => {
+      const { profile, status } = event;
+      if (status === 'restarting') console.log(`正在重启 ${profile}…`);
+      if (status === 'connecting') console.log(`正在等待 ${profile} 重新连接飞书…`);
+      if (status === 'restarted') console.log(`✓ ${profile} 已重启`);
+      if (status === 'skipped') console.log(`  ${profile} 已跳过：${event.message}`);
+      if (status === 'failed') console.error(`✗ ${profile} 重启失败：${event.message}`);
+    });
+    const restarted = results.filter((item) => item.status === 'restarted').length;
+    const skipped = results.filter((item) => item.status === 'skipped').length;
+    const failures = results.length - restarted - skipped;
+    console.log(`已重启 ${restarted} 个 profile，跳过 ${skipped} 个，失败 ${failures} 个`);
+    failed = failures > 0;
+  } catch (error) {
+    console.error(`✗ 后台 Bot 批量重启失败：${error instanceof Error ? error.message : String(error)}`);
+    failed = true;
   }
-  console.log(`已重启 ${restarted} 个 profile，跳过 ${skipped} 个，失败 ${failed} 个`);
+
+  // 控制台独立于 Bot。即使部分 Bot 失败，也要让用户能在新控制台中排查。
+  console.log('正在检查 Web 控制台…');
+  try {
+    await restartUi({ onlyIfRunning: true });
+  } catch (error) {
+    console.error(`✗ Web 控制台重启失败：${error instanceof Error ? error.message : String(error)}`);
+    failed = true;
+  }
   return failed ? 1 : 0;
 }
 

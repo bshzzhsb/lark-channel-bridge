@@ -22,7 +22,7 @@ export interface UiServerDeps {
   port?: number;
   publicOrigin?: string;
   processes?: ProfileProcesses;
-  consoleLifecycle?: { instance: string; stop(): void };
+  consoleLifecycle?: { instance: string; inheritedToken?: string; stop(): void };
 }
 
 export interface UiServerHandle {
