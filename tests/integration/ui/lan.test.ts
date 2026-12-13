@@ -19,13 +19,13 @@ function status(port: number, path: string, headers: Record<string, string>) {
   });
 }
 
-describe('LAN requests forwarded by an external HTTPS proxy', () => {
+describe('console requests with a non-loopback Host', () => {
   it('requires a token for the page and API, exact host and origin, and blocks lifecycle routes', async () => {
     const server = await startLocalServer(async (_, res) => sendJson(res, 200, {}), {
-      servePage: (res) => sendHtml(res, 'ok'), publicOrigin: origin,
+      servePage: (res) => sendHtml(res, 'ok'),
     });
     const { token, port } = server;
-    const headers = { host, 'x-forwarded-proto': 'https' };
+    const headers = { host };
     const signed = { ...headers, 'x-ui-token': token };
     try {
       expect(await status(port, '/', {})).toBe(200);
@@ -35,19 +35,22 @@ describe('LAN requests forwarded by an external HTTPS proxy', () => {
       expect(await status(port, '/api/status', signed)).toBe(200);
       expect(await status(port, '/api/status', { ...signed, origin })).toBe(200);
       expect(await status(port, '/api/status', { ...signed, origin: origin + '0' })).toBe(403);
-      expect(await status(port, '/api/status', { ...signed, host: '10.0.0.2:8188' })).toBe(403);
-      expect(await status(port, '/api/status', { ...signed, 'x-forwarded-proto': 'http' })).toBe(403);
+      expect(await status(port, '/api/status', { ...signed, origin, host: '10.0.0.2:8188' })).toBe(403);
+      expect(await status(port, '/api/status', { ...signed, origin: 'http://' + host })).toBe(403);
+      expect(await status(port, '/api/profiles/startup?profile=test', signed)).toBe(403);
+      expect(await status(port, '/api/status', { ...signed, host: 'console.example', origin: 'https://console.example' })).toBe(200);
+      expect(await status(port, '/api/status', { ...signed, origin: 'null' })).toBe(403);
       expect(await status(port, '/api/internal/shutdown', signed)).toBe(403);
     } finally {
       await server.close();
     }
   });
 
-  it('does not enable LAN access to profile servers or default consoles', async () => {
+  it('does not enable LAN access to profile servers', async () => {
     const server = await startLocalServer(async (_, res) => sendJson(res, 200, {}));
     try {
       expect(await status(server.port, '/api/status', {
-        host, origin, 'x-forwarded-proto': 'https', 'x-ui-token': server.token,
+        host, origin, 'x-ui-token': server.token,
       })).toBe(403);
     } finally {
       await server.close();

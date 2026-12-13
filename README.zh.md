@@ -141,7 +141,7 @@ lark-channel-bridge ui url    # 打印访问地址
 lark-channel-bridge ui stop   # 只停止控制台
 ```
 
-更新或重新构建后，执行 `ui restart` 加载新版本。控制台未运行时会直接启动。`ui restart` 和 `restart --all` 默认沿用运行中控制台的访问令牌和 `--public-origin`，刷新原页面即可。执行 `ui restart --rotate-token`、更改 `--public-origin` 或停止后重新启动都会生成新令牌，旧链接随即失效。此时可执行 `ui open` 打开新地址。
+更新或重新构建后，执行 `ui restart` 加载新版本。控制台未运行时会直接启动。`ui restart` 和 `restart --all` 默认沿用运行中控制台的访问令牌，刷新原页面即可。执行 `ui restart --rotate-token` 或停止后重新启动都会生成新令牌，旧链接随即失效。此时可执行 `ui open` 打开新地址。
 
 没有 profile 时也可以启动控制台，并通过页面创建第一个 profile。控制台管理当前 `LARK_CHANNEL_HOME` 下的 profile，普通 `run` 和后台 `start` 启动的 bot 都可见，大多数在线修改在下一轮生效。通过页面启动 profile 会创建或复用系统后台服务并启用开机自启，停止后台服务时会关闭自启。关闭控制台后 bot 继续运行。
 
@@ -160,14 +160,9 @@ lark-channel-bridge ui stop   # 只停止控制台
 
 #### 内网 HTTPS 访问
 
-控制台固定监听 `http://127.0.0.1:8443`。如需内网访问，请在本机独立部署 HTTPS 反向代理，转发到该地址，保留外部 Host（含端口），设置 `X-Forwarded-Proto: https`，并限制可信来源。证书和代理的启停由外部管理。
+控制台只监听 `http://127.0.0.1:8443`。在本机执行 `lark-channel-bridge ui start` 即可启动，使用 `ui url` 获取本机链接。
 
-```bash
-lark-channel-bridge ui restart --public-origin https://192.168.1.10:8188
-lark-channel-bridge ui url --network
-```
-
-参数仅用于允许指定的外部来源。输出的链接包含管理令牌，请妥善保管。
+如需内网访问，可自行将可信 HTTPS 站点转发到上述地址。请限制访问来源，只接受指定站点的 Host，保留原始 Host 和端口，禁止转发本机管理接口 `/api/internal/*` 和 `/api/profiles/startup`。使用 `ui url` 输出的链接时，只将 `http://127.0.0.1:8443` 替换为可信站点地址，保留令牌并妥善保管。
 
 #### 旧版本迁移
 

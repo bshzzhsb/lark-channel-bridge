@@ -141,7 +141,7 @@ lark-channel-bridge ui url    # Print the URL
 lark-channel-bridge ui stop   # Stop the console independently of the bots
 ```
 
-Run `ui restart` after an upgrade or rebuild. It starts the console if stopped. Both `ui restart` and `restart --all` preserve a running console’s token and `--public-origin` by default. Refresh your existing tab. Running `ui restart --rotate-token`, changing `--public-origin`, or stopping and starting the console issues a new token and invalidates old links. Run `ui open` to open the new URL.
+Run `ui restart` after an upgrade or rebuild. It starts the console if stopped. Both `ui restart` and `restart --all` preserve a running console’s token by default. Refresh your existing tab. Running `ui restart --rotate-token` or stopping and starting the console issues a new token and invalidates old links. Run `ui open` to open the new URL.
 
 The console can start before any profiles exist. It manages profiles in the current `LARK_CHANNEL_HOME`, including bots launched with `run` or `start`. Most settings take effect on the next turn. Starting a profile from the console creates or reuses its OS service and enables autostart. Stopping a service-backed profile disables autostart. Bots keep running when the console closes.
 
@@ -161,14 +161,9 @@ Each profile stores statistics in `~/.lark-channel/profiles/<profile>/stats.db` 
 
 #### LAN access over HTTPS
 
-The console serves HTTP only on `127.0.0.1:8443`. For LAN access, run your own HTTPS reverse proxy on the same host. Forward to `http://127.0.0.1:8443`, preserve the external Host (including port), set `X-Forwarded-Proto: https`, and restrict access to trusted clients. The proxy manages certificates and runs independently of the console.
+The console listens only on `http://127.0.0.1:8443`. Start it with `lark-channel-bridge ui start` and retrieve the local link with `ui url`.
 
-```bash
-lark-channel-bridge ui restart --public-origin https://192.168.1.10:8188
-lark-channel-bridge ui url --network
-```
-
-The option only authorizes the specified origin. Protect the printed URL as an administrative credential.
+For LAN access, forward a trusted HTTPS site to that address. Restrict clients, accept only the intended site's Host, preserve the original Host and port, and block `/api/internal/*` and `/api/profiles/startup`. Replace only `http://127.0.0.1:8443` in the printed link with your trusted HTTPS site. Keep the token private.
 
 #### Migrating older installations
 
